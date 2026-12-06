@@ -93,6 +93,8 @@ def build_structured_resume(
             "explicit_skills": skills_res.explicit_skills,
             "implicit_skills": skills_res.implicit_skills,
             "all_found_skills": skills_res.all_found_skills,
+            "transferable_skills": skills_res.transferable_skills or [],
+            "origin_domain_skills": skills_res.origin_domain_skills or {},
         },
         "work": sections.get("experience", ""),
         "projects": sections.get("projects", ""),
@@ -102,12 +104,20 @@ def build_structured_resume(
     if ats_res:
         resume_json["ats_evaluation"] = {
             "total_score": ats_res.total_score,
+            "foundation_score": ats_res.foundation_score,
+            "it_readiness_score": ats_res.it_readiness_score,
             "match_level": ats_res.match_level,
-            "archetype": ats_res.archetype,
             "breakdown": ats_res.breakdown,
             "missing_skills": ats_res.missing_skills,
             "unlisted_project_skills": ats_res.unlisted_project_skills,
             "actionable_feedback": ats_res.actionable_feedback,
+            "domain": ats_res.domain,
+            "detected_domain": ats_res.detected_domain,
+            "is_cross_domain": ats_res.is_cross_domain,
+            "origin_domain_skills": ats_res.origin_domain_skills or {},
+            "transferable_skills": ats_res.transferable_skills or [],
+            "used_experience_fallback": ats_res.used_experience_fallback,
+            "project_source": ats_res.project_source,
         }
 
     return resume_json
@@ -151,6 +161,10 @@ def build_markdown_resume(
             if m_list:
                 md_lines.append(f"- **Thiếu hụt [{cat}]:** {', '.join(m_list)}")
     md_lines.append("")
+
+    if skills_res.transferable_skills:
+        md_lines.append("## Kỹ năng Chuyển đổi (Transferable Skills)")
+        md_lines.append(f"- {', '.join(skills_res.transferable_skills)}\n")
 
     # 4. Dự án & Đồ án thực tế
     projects = sections.get("projects", "").strip()

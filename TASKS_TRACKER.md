@@ -1,52 +1,55 @@
-# Ke hoach theo doi cong viec - AI Career Assistant
+# Kế hoạch theo dõi công việc - AI Career Assistant
 
-> Dinh huong: Cham diem va danh gia CV theo thang Chuan CNTT (IT Readiness / IT ATS Scale), dong thoi nhan dien CV trai nganh o Chang 2.5 de tang AI su dung du lieu dataset hieu chinh nhan xet chuan xac va cong bang hon.
+> Định hướng: Chấm điểm và đánh giá CV theo thang chuẩn Công nghệ thông tin (CNTT), đồng thời nhận diện CV trái ngành ở Chặng 2.5 để tầng AI sử dụng nguồn dataset hiệu chỉnh nhận xét chuẩn xác và công bằng hơn.
+> Quy trình Git: Commit từng task trực tiếp vào nhánh `main` (không cần tạo nhánh phụ hay Pull Request).
 
 ---
 
-## Tong quan 4 Giai doan theo nhanh Git
+## Tổng quan 4 Giai đoạn
 
 ```text
-main (e475e41)
-  |-- Giai doan 1: feature/multidomain-core    (Thang cham CNTT thong nhat + Router nganh)
-  |-- Giai doan 2: feat/dataset-grounded-advisor (Co van AI 2 nhanh IT vs Trai nganh tu Dataset)
-  |-- Giai doan 3: feat/streamlit-app          (SQLite lich su + Dashboard Streamlit)
-  +-- Giai doan 4: docs/final-sync             (Dong bo README, CONTEXT va don repo)
+main
+  |-- Giai đoạn 1: Thống nhất thang chấm CNTT & gắn ngữ cảnh trái ngành (Core Engine + Tests)
+  |-- Giai đoạn 2: Cố vấn AI 2 nhánh (CV IT vs CV trái ngành hiệu chỉnh từ Dataset)
+  |-- Giai đoạn 3: Lưu lịch sử SQLite & Giao diện Web Streamlit
+  +-- Giai đoạn 4: Đồng bộ README, CONTEXT & dọn repo
 ```
 
 ---
 
-## Giai doan 1 - Nhanh `feature/multidomain-core`
+## Giai đoạn 1 - Thống nhất thang chấm CNTT & gắn ngữ cảnh trái ngành
 
-- [x] **Task 1.1 - Tach pham vi Giai doan 1, gom nen Chang 2.5 va khoi tao bao cao live**
-  - Go `core/career_transitions.py` khoi stage va cat tam 4 file Giai doan 2/4 (`core/career_transitions.py`, `core/llm_advisor.py`, `tests/test_career_transition_advisor.py`, `CONTEXT.md`) vao stash `wip-stage2-career-transition-and-context`.
-  - Gom nen Chang 2.5 va Parser (`core/section_parser.py`, `core/domain_classifier.py`, `models/`, `requirements.txt`), khoi tao `docs/bao_cao_tien_do.md`.
-- [ ] **Task 1.2 - Thong nhat thang cham CNTT va gan ngu canh trai nganh (Core Engine)**
-  - Cap nhat `core/skills_extractor.py`, `core/ats_scorer.py`, `core/resume_schema.py`: xoa `backend`/`archetype`, cham tren thang CNTT thong nhat, gan `detected_domain`, `is_cross_domain`, tach diem `foundation_score` (/45) vs `it_readiness_score` (/55), trich song song `origin_domain_skills`.
-- [ ] **Task 1.3 - Dong bo bo Test Chang 1-4 va kiem thu kich ban IT vs Trai nganh**
-  - Cap nhat `test_unit_core.py`, `test_taxonomies.py`, `test_multidomain_pipeline.py`, `test_skills_extractor.py`, `test_ats_scorer.py`, `test_resume_schema.py`, `test_utils.py`, `test_llm_advisor.py`, `test_single_cv.py`.
-- [ ] **Task 1.4 - Kiem chung tong the CI local va chot bao cao Giai doan 1**
-  - Chay `flake8`, `pytest -v`, `python -m tests.test_ats_scorer`, chot so lieu thuc te vao `docs/bao_cao_tien_do.md` (khong tu y push).
-
----
-
-## Giai doan 2 - Nhanh `feat/dataset-grounded-advisor`
-
-- [ ] **Task 2.1 - Khoi phuc `core/career_transitions.py` va ket noi du lieu JD IT mau tu `dataset/`**
-- [ ] **Task 2.2 - Thiet ke bo dieu phoi nhan xet 2 nhanh (`advise_it_cv` vs `advise_cross_domain_cv`) trong `core/llm_advisor.py`**
-- [ ] **Task 2.3 - Hoan thien Test Chang 5 (Offline + Live Gemini), kiem chung CI va mo PR**
+- [x] **Task 1.1 - Tách phạm vi Giai đoạn 1, gom nền Chặng 2.5 và khởi tạo báo cáo live**
+  - Gỡ `core/career_transitions.py` khỏi stage và cất tạm 4 tệp Giai đoạn 2/4 (`core/career_transitions.py`, `core/llm_advisor.py`, `tests/test_career_transition_advisor.py`, `CONTEXT.md`) vào `stash@{0}` (`wip-stage2-career-transition-and-context`).
+  - Gom nền Chặng 1-2.5 (`core/section_parser.py`, `core/domain_classifier.py`, `models/`, `requirements.txt`), khởi tạo `docs/bao_cao_tien_do.md` và gộp fast-forward vào `main`.
+- [x] **Task 1.2 - Thống nhất thang chấm CNTT và gắn ngữ cảnh trái ngành (Core Engine)**
+  - `core/skills_extractor.py`: bổ sung `origin_domain`, `origin_domain_skills`, `analyze_cv_for_it_scale()`.
+  - `core/ats_scorer.py`: xóa `backend`/`archetype` (hết 4 lỗi `flake8 F821`), chấm thống nhất theo thang CNTT, bổ sung `detected_domain`, `is_cross_domain`, tách điểm `foundation_score` (/45) vs `it_readiness_score` (/55), kết hợp từ điển ngành gốc khi chấm tác động/chiều sâu.
+  - `core/resume_schema.py`: bỏ `archetype`, đồng bộ đầy đủ trường đánh giá trái ngành vào JSON Resume và thêm mục Transferable Skills vào Structured Markdown.
+- [ ] **Task 1.3 - Đồng bộ bộ Test Chặng 1-4 và kiểm thử kịch bản IT vs Trái ngành**
+  - Cập nhật `test_unit_core.py`, `test_taxonomies.py`, `test_multidomain_pipeline.py`, `test_skills_extractor.py`, `test_ats_scorer.py`, `test_resume_schema.py`, `test_utils.py`, `test_llm_advisor.py`, `test_single_cv.py`.
+- [ ] **Task 1.4 - Kiểm chứng tổng thể CI local và chốt báo cáo Giai đoạn 1**
+  - Chạy `flake8`, `pytest -v`, `python -m tests.test_ats_scorer`, chốt số liệu thực tế vào `docs/bao_cao_tien_do.md` (không tự ý push).
 
 ---
 
-## Giai doan 3 - Nhanh `feat/streamlit-app`
+## Giai đoạn 2 - Cố vấn AI 2 nhánh hiệu chỉnh từ Dataset
 
-- [ ] **Task 3.1 - Xay dung tang luu lich su phan tich SQLite (`core/database.py`)**
-- [ ] **Task 3.2 - Xay dung Dashboard Streamlit (`app.py`) hien thi thang CNTT va hieu chinh trai nganh**
-- [ ] **Task 3.3 - Kiem thu E2E (Offline + Live Gemini), chot PR**
+- [ ] **Task 2.1 - Khôi phục `core/career_transitions.py` và kết nối dữ liệu JD IT mẫu từ `dataset/`**
+- [ ] **Task 2.2 - Thiết kế bộ điều phối nhận xét 2 nhánh (`advise_it_cv` vs `advise_cross_domain_cv`) trong `core/llm_advisor.py`**
+- [ ] **Task 2.3 - Hoàn thiện Test Chặng 5 (Offline + Live Gemini) và kiểm chứng CI**
 
 ---
 
-## Giai doan 4 - Nhanh `docs/final-sync`
+## Giai đoạn 3 - Lưu lịch sử SQLite & Giao diện Streamlit
 
-- [ ] **Task 4.1 - Cap nhat `README.md` va `CONTEXT.md` theo kien truc moi**
-- [ ] **Task 4.2 - Don file `.docx`, `TASKS_TRACKER.md`, cau hinh `.gitignore` va kiem tra cuoi**
+- [ ] **Task 3.1 - Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`)**
+- [ ] **Task 3.2 - Xây dựng Dashboard Streamlit (`app.py`) hiển thị thang CNTT và hiệu chỉnh trái ngành**
+- [ ] **Task 3.3 - Kiểm thử E2E (Offline + Live Gemini)**
+
+---
+
+## Giai đoạn 4 - Đồng bộ tài liệu & dọn repo
+
+- [ ] **Task 4.1 - Cập nhật `README.md` và `CONTEXT.md` theo kiến trúc mới**
+- [ ] **Task 4.2 - Dọn file `.docx`, `TASKS_TRACKER.md`, cấu hình `.gitignore` và kiểm tra cuối**
