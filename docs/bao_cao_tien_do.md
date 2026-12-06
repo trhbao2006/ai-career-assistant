@@ -102,7 +102,7 @@
 | Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
 | :---: | :--- | :--- | :--- |
 | **2.1** | Khôi phục `core/career_transitions.py` và kết nối benchmark JD CNTT từ `dataset/` | Hoàn thành | `flake8` 0 lỗi; đọc đủ 2.965 nghề ESCO và 22 JD Data Analyst cục bộ + fallback CI |
-| **2.2** | Thiết kế bộ điều phối nhận xét 2 nhánh trong `core/llm_advisor.py` | Chưa làm | - |
+| **2.2** | Thiết kế bộ điều phối nhận xét 2 nhánh trong `core/llm_advisor.py` | Hoàn thành | `flake8` 0 lỗi; `GenerateContentConfig` hợp lệ với cả 2 schema `CVAdviceResult` & `CareerTransitionAdviceResult` |
 | **2.3** | Hoàn thiện bộ kiểm thử Chặng 5 và chốt Giai đoạn 2 | Chưa làm | - |
 
 ### Task 2.1 - Khôi phục `core/career_transitions.py` và kết nối dữ liệu benchmark JD IT
@@ -114,3 +114,14 @@
 - **Kiểm chứng Task 2.1:**
   - `flake8` trên `core/career_transitions.py`: đạt **0 lỗi**.
   - Kiểm thử trực tiếp bằng Python: `CareerTransitionKnowledgeBase()` nạp thành công `dataset_files` (2.965 nhãn ESCO); `get_it_jd_benchmark("Data Analyst")` đọc thành công 22 JD từ `linkedin_jds` cục bộ và tự động fallback sang `builtin_jd_benchmark` khi thiếu thư mục `dataset/`.
+
+### Task 2.2 - Thiết kế bộ điều phối nhận xét 2 nhánh trong `core/llm_advisor.py`
+- **Vấn đề trước khi làm:** `core/llm_advisor.py` vẫn giữ `suggest_architecture_upgrades()` thuần Backend/Archetype (gợi ý Redis/Docker cứng cho mọi CV) và chưa kết hợp ngữ cảnh điểm tách Giai đoạn 1 (`foundation_score` vs `it_readiness_score`) hay dữ liệu LinkedIn IT JDs khi nhận xét.
+- **Công việc đã thực hiện:**
+  1. Xóa sạch phần Backend/Archetype cũ (`ArchitectureUpgradeItem`, `ArchitectureAdviceResult`, `suggest_architecture_upgrades()`, `_fallback_career_advice()`).
+  2. Xây dựng **Nhánh A (`advise_it_cv` -> `CVAdviceResult`)**: đánh giá CV ngành CNTT trên thang chuẩn CNTT, kết nối `get_it_jd_benchmark("Software Developer")`, lý giải 4 trụ cột và viết lại bullet theo công thức Google XYZ (`ExperienceBulletRewrite`) từ dòng thật của CV (cả Online Gemini lẫn Offline Fallback).
+  3. Nâng cấp **Nhánh B (`advise_cross_domain_cv` -> `CareerTransitionAdviceResult`)**: nạp điểm tách Giai đoạn 1 (`foundation_score` /45, `it_readiness_score` /55, `detected_domain`, `origin_domain_skills`), nhúng cả bằng chứng `JobHop/ESCO` và `format_jd_benchmark_block()` từ LinkedIn IT JDs vào prompt lẫn fallback, đồng thời hiệu chỉnh công thức `readiness_score` bằng `max(ats_base, foundation * 1.45)` để đánh giá công bằng cho người trái ngành.
+  4. Bổ sung bộ điều phối thống nhất `advise(...)` tự động định tuyến theo cờ `is_cross_domain` của `ATSScoreResult`.
+- **Kiểm chứng Task 2.2:**
+  - `flake8` toàn repo: đạt **0 lỗi**.
+  - `types.GenerateContentConfig` kiểm tra hợp lệ với cả `CVAdviceResult` và `CareerTransitionAdviceResult` trên `google-genai`.
