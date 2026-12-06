@@ -69,7 +69,6 @@ def test_stage5_samples():
             all_found_skills=skills.all_found_skills,
             explicit_skills=skills.explicit_skills,
             implicit_skills=skills.implicit_skills,
-            archetype="product",
         )
 
         md_content = build_markdown_resume(sections, skills, ats_res.missing_skills)
@@ -117,7 +116,7 @@ def test_stage5_samples():
         intake = extract_cv(cv_files[0])
         sections = parse_cv_sections(intake.clean_text)
         skills = analyze_cv_skills(sections)
-        ats_res = evaluate_cv_ats(sections, skills.all_found_skills, skills.explicit_skills, skills.implicit_skills, "product")
+        ats_res = evaluate_cv_ats(sections, skills.all_found_skills, skills.explicit_skills, skills.implicit_skills)
         md_content = build_markdown_resume(sections, skills, ats_res.missing_skills)
         featured_advice = advisor.suggest_architecture_upgrades(
             sections.get("projects", ""), ats_res.missing_skills, skills.all_found_skills, "product", md_content, ats_res

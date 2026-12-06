@@ -12,7 +12,7 @@
 | :---: | :--- | :--- | :--- |
 | **1.1** | Tách phạm vi Giai đoạn 1, gom nền Chặng 2.5 và khởi tạo báo cáo | Hoàn thành | `flake8` 2 tệp nền đạt 0 lỗi; đã gộp fast-forward vào `main`; stash Giai đoạn 2 an toàn |
 | **1.2** | Thống nhất thang chấm CNTT và gắn ngữ cảnh trái ngành trong Core Engine | Hoàn thành | `flake8` toàn repo đạt **0 lỗi** (xử lý hết 4 lỗi `F821`) |
-| **1.3** | Đồng bộ toàn bộ bộ kiểm thử Chặng 1-4 và kịch bản IT vs Trái ngành | Chưa làm | - |
+| **1.3** | Đồng bộ toàn bộ bộ kiểm thử Chặng 1-4 và kịch bản IT vs Trái ngành | Hoàn thành | `flake8` 0 lỗi; `pytest -v` đạt **30 passed, 1 skipped** |
 | **1.4** | Kiểm chứng tổng thể CI local và chốt báo cáo Giai đoạn 1 | Chưa làm | - |
 
 ---
@@ -50,3 +50,18 @@
      - Trong `build_markdown_resume()`: bổ sung mục `## Kỹ năng Chuyển đổi (Transferable Skills)` khi có dữ liệu để truyền ngữ cảnh cho tầng AI ở Giai đoạn 2.
 - **Kiểm chứng Task 1.2:**
   - Chạy `.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics`: đạt **0 lỗi** (đã xử lý dứt điểm 4 lỗi `F821`).
+
+### Task 1.3 - Đồng bộ bộ kiểm thử Chặng 1-4 và kiểm thử kịch bản IT vs Trái ngành
+- **Vấn đề trước khi làm:** `pytest -v` lỗi collection tại `tests/test_unit_core.py` (do import `config.taxonomies.backend` đã xóa); các tệp kiểm thử khác còn truyền tham số `archetype`, `domain="backend"` hoặc kiểm tra 9 nhóm kỹ năng Backend cũ.
+- **Công việc đã thực hiện:**
+  1. **Cập nhật bộ Unit Test và Taxonomy (`tests/test_unit_core.py`, `tests/test_taxonomies.py`):**
+     - Bỏ toàn bộ import `config.taxonomies.backend`, chuyển sang kiểm tra `DOMAIN_REGISTRY`, `IT_GENERAL_TAXONOMY` và 4 nhóm kỹ năng CNTT mới (`software_and_data`, `engineering_and_concepts`, `cloud_devops_security`, `systems_and_support`).
+     - Xác nhận danh sách 5 nhóm domain hỗ trợ (`it`, `economics`, `healthcare`, `education`, `other`) và alias `backend -> it`.
+  2. **Cập nhật luồng đa ngành và kiểm thử end-to-end (`tests/test_multidomain_pipeline.py`):**
+     - Bổ sung bài test `test_it_scale_cross_domain_calibration_flow()` kiểm thử trọn chuỗi: `DomainClassifier` nhận diện CV Kinh tế thiếu mục Projects -> `analyze_cv_for_it_scale()` -> `evaluate_cv_ats()` chấm trên thang CNTT -> `build_structured_resume()`, xác nhận cờ `is_cross_domain=True`, `used_experience_fallback=True`, `foundation_score >= 40.0`, nhãn mức độ thuộc nhóm IT Readiness và không còn khóa `archetype`.
+  3. **Đồng bộ báo cáo CLI các chặng và tương thích chữ ký hàm (`test_skills_extractor.py`, `test_ats_scorer.py`, `test_resume_schema.py`, `test_utils.py`, `test_llm_advisor.py`, `test_single_cv.py`):**
+     - Bỏ `archetype` và `tests/backend`; cập nhật bảng thống kê kỹ năng theo 4 nhóm CNTT và bảng so sánh điểm thang CNTT mặc định vs Custom IT JD kèm tách điểm Nền tảng (/45) và Sẵn sàng IT (/55).
+     - Gỡ bỏ các ký tự trang trí/emoji trong các tệp đã chỉnh sửa.
+- **Kiểm chứng Task 1.3:**
+  - `flake8` toàn repo: **0 lỗi**.
+  - `pytest -v`: **30 passed, 1 skipped** (`test_stage5_samples` bỏ qua mặc định khi `RUN_LIVE_LLM_TEST != "true"`).

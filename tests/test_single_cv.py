@@ -44,7 +44,6 @@ def run_single_cv_test(cv_index: int = 0):
         all_found_skills=skills.all_found_skills,
         explicit_skills=skills.explicit_skills,
         implicit_skills=skills.implicit_skills,
-        archetype="product",
     )
 
     # 2. Tầng trung gian & LLM Advisor

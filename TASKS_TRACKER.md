@@ -26,8 +26,9 @@ main
   - `core/skills_extractor.py`: bổ sung `origin_domain`, `origin_domain_skills`, `analyze_cv_for_it_scale()`.
   - `core/ats_scorer.py`: xóa `backend`/`archetype` (hết 4 lỗi `flake8 F821`), chấm thống nhất theo thang CNTT, bổ sung `detected_domain`, `is_cross_domain`, tách điểm `foundation_score` (/45) vs `it_readiness_score` (/55), kết hợp từ điển ngành gốc khi chấm tác động/chiều sâu.
   - `core/resume_schema.py`: bỏ `archetype`, đồng bộ đầy đủ trường đánh giá trái ngành vào JSON Resume và thêm mục Transferable Skills vào Structured Markdown.
-- [ ] **Task 1.3 - Đồng bộ bộ Test Chặng 1-4 và kiểm thử kịch bản IT vs Trái ngành**
+- [x] **Task 1.3 - Đồng bộ bộ Test Chặng 1-4 và kiểm thử kịch bản IT vs Trái ngành**
   - Cập nhật `test_unit_core.py`, `test_taxonomies.py`, `test_multidomain_pipeline.py`, `test_skills_extractor.py`, `test_ats_scorer.py`, `test_resume_schema.py`, `test_utils.py`, `test_llm_advisor.py`, `test_single_cv.py`.
+  - Kiểm chứng thành công với `flake8` (0 lỗi) và `pytest -v` (30 passed, 1 skipped).
 - [ ] **Task 1.4 - Kiểm chứng tổng thể CI local và chốt báo cáo Giai đoạn 1**
   - Chạy `flake8`, `pytest -v`, `python -m tests.test_ats_scorer`, chốt số liệu thực tế vào `docs/bao_cao_tien_do.md` (không tự ý push).
 

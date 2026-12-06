@@ -10,7 +10,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 def get_test_cvs() -> List[Path]:
     """Tìm tất cả các file PDF kiểm thử có trong tests/."""
-    search_dirs = [Path("tests/CV Test"), Path("tests/backend"), Path("tests")]
+    search_dirs = [Path("tests/CV Test"), Path("tests")]
     pdfs = []
     for d in search_dirs:
         if d.exists():

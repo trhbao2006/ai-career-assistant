@@ -11,7 +11,7 @@ from tests.test_utils import get_test_cvs, render_table, truncate_text
 def test_resume_standardization():
     cv_files = get_test_cvs()
     if not cv_files:
-        print("❌ Không tìm thấy file PDF nào!")
+        print("Khong tim thay file PDF nao!")
         return
 
     headers = [
@@ -44,18 +44,17 @@ def test_resume_standardization():
             all_found_skills=skills.all_found_skills,
             explicit_skills=skills.explicit_skills,
             implicit_skills=skills.implicit_skills,
-            archetype="product",
         )
 
         json_resume = build_structured_resume(sections, skills, ats_res)
         md_content = build_markdown_resume(sections, skills, ats_res.missing_skills)
 
         basics = json_resume.get("basics", {})
-        name = basics.get("name") or "—"
-        email = basics.get("email") or "—"
-        phone = basics.get("phone") or "—"
+        name = basics.get("name") or "-"
+        email = basics.get("email") or "-"
+        phone = basics.get("phone") or "-"
         profiles = [p["url"] for p in basics.get("profiles", [])]
-        profiles_str = truncate_text(", ".join(profiles), 25) if profiles else "—"
+        profiles_str = truncate_text(", ".join(profiles), 25) if profiles else "-"
 
         rows.append([
             str(idx),
@@ -64,8 +63,8 @@ def test_resume_standardization():
             truncate_text(email, 26),
             phone,
             profiles_str,
-            f"{len(md_content):,} ký tự",
-            "Chuẩn v1.0 ✅",
+            f"{len(md_content):,} ky tu",
+            "Chuan v1.0 [OK]",
         ])
 
         # Lưu 1 file mẫu đại diện (file có điểm cao nhất hoặc file thứ 2)
@@ -86,9 +85,9 @@ def test_resume_standardization():
         alignments=alignments,
     )
 
-    print("📁 Đã xuất dữ liệu chuẩn hóa mẫu thành công:")
-    print("   • tests/output/sample_resume_standard.json  (Chuẩn quốc tế jsonresume.org)")
-    print("   • tests/output/sample_resume_standard.md    (Chuẩn Markdown phân cấp)\n")
+    print("Da xuat du lieu chuan hoa mau thanh cong:")
+    print("   - tests/output/sample_resume_standard.json  (Chuan quoc te jsonresume.org)")
+    print("   - tests/output/sample_resume_standard.md    (Chuan Markdown phan cap)\n")
 
 
 if __name__ == "__main__":

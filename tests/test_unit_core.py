@@ -1,10 +1,5 @@
-import pytest
-from config.taxonomies.backend import (
-    COMPANY_ARCHETYPES,
-    ARCHETYPE_CORE_SKILLS,
-    backend_skills_taxonomy,
-    get_skills,
-)
+from config.taxonomies import DOMAIN_REGISTRY, get_domain_config
+from config.taxonomies.it_general import IT_GENERAL_TAXONOMY, get_it_skills
 from core.intake import clean_raw_text
 from core.section_parser import detect_section_header, parse_cv_sections
 from core.skills_extractor import extract_skills, analyze_cv_skills
@@ -24,23 +19,24 @@ from core.resume_schema import (
 
 
 # =====================================================================
-# 1. KIỂM THỬ TÍNH TOÀN VẸN CẤU HÌNH (config/backend.py)
+# 1. KIỂM THỬ TÍNH TOÀN VẸN CẤU HÌNH (config/taxonomies/)
 # =====================================================================
 
-def test_backend_config_integrity():
-    """Kiểm tra tổng trọng số các mô hình và taxonomy không bị lỗi logic."""
-    for name, weights in COMPANY_ARCHETYPES.items():
-        total_w = sum(weights.values())
-        assert abs(total_w - 1.0) < 1e-6, f"Tổng trọng số archetype '{name}' phải bằng 1.0 (hiện tại: {total_w})"
-        assert set(weights.keys()) <= set(backend_skills_taxonomy.keys()), (
-            f"Archetype '{name}' có nhóm kỹ năng không tồn tại trong taxonomy"
+def test_it_config_integrity():
+    """Kiểm tra tổng trọng số các ngành và taxonomy CNTT hợp lệ."""
+    for name in DOMAIN_REGISTRY:
+        cfg = get_domain_config(name)
+        total_w = sum(cfg.weights.values())
+        assert abs(total_w - 1.0) < 1e-6, f"Tổng trọng số '{name}' phải bằng 1.0 (hiện tại: {total_w})"
+        assert set(cfg.weights.keys()) <= set(cfg.taxonomy.keys()), (
+            f"Ngành '{name}' có nhóm kỹ năng không tồn tại trong taxonomy"
         )
+        for cat in cfg.core_skills:
+            assert cat in cfg.taxonomy, f"Category '{cat}' trong ngành '{name}' không hợp lệ"
 
-    for arch_name, core_dict in ARCHETYPE_CORE_SKILLS.items():
-        for cat, skills in core_dict.items():
-            assert cat in backend_skills_taxonomy, f"Category '{cat}' trong archetype '{arch_name}' không hợp lệ"
-
-    alias_map = get_skills()
+    it_cfg = get_domain_config("it")
+    assert set(it_cfg.taxonomy.keys()) == set(IT_GENERAL_TAXONOMY.keys())
+    alias_map = get_it_skills()
     assert len(alias_map) > 50, "Alias map phải chứa ít nhất 50 từ khóa nhận diện"
 
 
@@ -65,12 +61,18 @@ def test_clean_raw_text():
 
 def test_detect_section_header():
     """Kiểm tra nhận diện tiêu đề mục và hàng rào chống bắt nhầm câu văn."""
-    # Các tiêu đề chuẩn
     assert detect_section_header("HỌC VẤN") == "education"
     assert detect_section_header("KỸ NĂNG CHUYÊN MÔN") == "skills"
     assert detect_section_header("KINH NGHIỆM LÀM VIỆC") == "experience"
     assert detect_section_header("DỰ ÁN CÁ NHÂN") == "projects"
     assert detect_section_header("Projects 1") == "projects"
+
+    # Các tiêu đề bị vỡ font / dãn khoảng cách ký tự (Canva, TopCV)
+    assert detect_section_header("P r o f i l e") == "summary"
+    assert detect_section_header("E D U C A T I O N") == "education"
+    assert detect_section_header("W O R K E X P E R I E N C E:") == "experience"
+    assert detect_section_header("MỤC T I Ê U N G HỀ N G HI ỆP") == "summary"
+    assert detect_section_header("K I N H N G HI ỆM L À M V I ỆC") == "experience"
 
     # Chặn câu văn thường (False Positive Guard)
     assert detect_section_header("Dự án tốt nghiệp đạt điểm A.") is None
@@ -113,8 +115,8 @@ def test_extract_skills_and_boundary():
     # 1. Văn bản chỉ có JavaScript -> không được bắt nhầm Java
     js_only = "Lập trình viên JavaScript chuyên nghiệp với NestJS."
     skills_js = extract_skills(js_only)
-    assert "JavaScript" in skills_js["languages"]
-    assert "Java" not in skills_js["languages"]
+    assert "JavaScript" in skills_js["software_and_data"]
+    assert "Java" not in skills_js["software_and_data"]
 
     # 2. Văn bản chỉ có Java -> không được bắt nhầm JavaScript
     java_sample = (
@@ -123,19 +125,17 @@ def test_extract_skills_and_boundary():
     )
     skills = extract_skills(java_sample)
 
-    assert "Java" in skills["languages"]
-    assert "JavaScript" not in skills["languages"]
+    assert "Java" in skills["software_and_data"]
+    assert "JavaScript" not in skills["software_and_data"]
 
-    # Phải bắt đúng C++, C#, .NET
-    assert "C++" in skills["languages"]
-    assert "C#" in skills["languages"]
-    assert ".NET" in skills["frameworks"]
-
-    # Bắt đúng databases, devops, cloud
-    assert "PostgreSQL" in skills["databases"]
-    assert "Redis" in skills["databases"]
-    assert "Docker" in skills["devops_tools"]
-    assert "AWS" in skills["cloud"]
+    # Phải bắt đúng C++, C#, .NET, database và cloud/devops
+    assert "C++" in skills["software_and_data"]
+    assert "C#" in skills["software_and_data"]
+    assert ".NET" in skills["software_and_data"]
+    assert "PostgreSQL" in skills["software_and_data"]
+    assert "Redis" in skills["software_and_data"]
+    assert "Docker" in skills["cloud_devops_security"]
+    assert "AWS" in skills["cloud_devops_security"]
 
 
 def test_explicit_vs_implicit_skills():
@@ -147,17 +147,17 @@ def test_explicit_vs_implicit_skills():
     }
     result = analyze_cv_skills(mock_sections)
 
-    assert "Python" in result.explicit_skills["languages"]
-    assert "PostgreSQL" in result.explicit_skills["databases"]
+    assert "Python" in result.explicit_skills["software_and_data"]
+    assert "PostgreSQL" in result.explicit_skills["software_and_data"]
 
     # FastAPI, Redis, Docker phải được phân loại là kỹ năng ẩn (Implicit)
-    assert "FastAPI" in result.implicit_skills["frameworks"]
-    assert "Redis" in result.implicit_skills["databases"]
-    assert "Docker" in result.implicit_skills["devops_tools"]
+    assert "FastAPI" in result.implicit_skills["software_and_data"]
+    assert "Redis" in result.implicit_skills["software_and_data"]
+    assert "Docker" in result.implicit_skills["cloud_devops_security"]
 
     # Tổng all_found phải chứa cả 2
-    assert "Python" in result.all_found_skills["languages"]
-    assert "FastAPI" in result.all_found_skills["frameworks"]
+    assert "Python" in result.all_found_skills["software_and_data"]
+    assert "FastAPI" in result.all_found_skills["software_and_data"]
 
 
 # =====================================================================
@@ -165,7 +165,7 @@ def test_explicit_vs_implicit_skills():
 # =====================================================================
 
 def test_ats_scorer_pillars():
-    """Kiểm tra chấm điểm 4 trụ cột và xếp loại định lượng."""
+    """Kiểm tra chấm điểm 4 trụ cột và xếp loại định lượng trên thang CNTT."""
     mock_sections = {
         "contact": "Nguyen Van A - Email: test@gmail.com - SĐT: 0987654321 - https://github.com/nguyenvana",
         "education": "Đại học Bách Khoa",
@@ -183,13 +183,12 @@ def test_ats_scorer_pillars():
         all_found_skills=skills_res.all_found_skills,
         explicit_skills=skills_res.explicit_skills,
         implicit_skills=skills_res.implicit_skills,
-        archetype="product",
     )
 
     assert ats_res.total_score >= 70.0
     assert ats_res.match_level in ["Good Match", "Excellent Match"]
-    assert ats_res.breakdown["section_completeness"] == 20.0  # Đầy đủ 4 phần
-    assert ats_res.breakdown["impact_and_metrics"] >= 15.0   # Có 40%, 15ms, 10.000 requests
+    assert ats_res.breakdown["section_completeness"] == 20.0
+    assert ats_res.breakdown["impact_and_metrics"] >= 15.0
 
 
 # =====================================================================
@@ -226,27 +225,24 @@ LinkedIn: https://linkedin.com/in/nguyenvana
 
 
 # =====================================================================
-# 7. KIỂM THỬ CÁC QUY TẮC BIÊN MỚI (EDGE CASES)
+# 7. KIỂM THỬ CÁC QUY TẮC BIÊN (EDGE CASES)
 # =====================================================================
 
 def test_ats_anti_keyword_stuffing():
     """Kiểm tra cơ chế hạ trọng số khi kỹ năng chỉ ghi ở mục Skills mà không có trong Đồ án."""
-    # Ứng viên liệt kê nhiều database nhưng trong đồ án chỉ làm PostgreSQL
-    all_found = {"databases": ["PostgreSQL", "MongoDB", "Redis"]}
-    project_skills_verified = {"databases": ["PostgreSQL"]}
+    all_found = {"software_and_data": ["PostgreSQL", "MongoDB", "Redis"]}
+    project_skills_verified = {"software_and_data": ["PostgreSQL"]}
 
-    score_stuffed, _, fb = score_skill_coverage(
+    _, _, fb = score_skill_coverage(
         all_found_skills=all_found,
-        archetype="product",
         project_skills=project_skills_verified,
     )
 
-    # Đã có cảnh báo Keyword Stuffing
     assert any("Keyword Stuffing" in msg for msg in fb)
 
 
 def test_ats_anti_boilerplate_essay():
-    """Kiểm tra chống câu văn sáo rỗng: viết dài (>300 ký tự) nhưng 0 thuật ngữ kỹ thuật Backend."""
+    """Kiểm tra chống câu văn sáo rỗng: viết dài (>300 ký tự) nhưng 0 thuật ngữ chuyên môn CNTT."""
     fluff_sections = {
         "experience": (
             "Tôi là một người rất chăm chỉ và có tinh thần trách nhiệm cao trong công việc. "
@@ -257,34 +253,28 @@ def test_ats_anti_boilerplate_essay():
         "projects": "",
     }
     score, feedback = score_impact_and_metrics(fluff_sections)
-    # Bị phạt vì sáo rỗng, chỉ được 5 điểm ở phần chi tiết
     assert any("sáo rỗng" in fb for fb in feedback)
-    assert score <= 12.0  # Không được điểm tối đa
+    assert score <= 12.0
 
 
 def test_ats_link_validation_and_placeholders():
     """Kiểm tra nhận diện link placeholder vs link ẩn danh vs link thật."""
     from core.ats_scorer import check_profile_link
 
-    # 1. Link placeholder dạng mẫu
     score_p, fb_p = check_profile_link("GitHub: https://github.com/your-username")
     assert score_p == 2.5
     assert "placeholder" in fb_p.lower()
 
-    # 2. Link ẩn danh thường gặp trong CV mẫu
     score_a, fb_a = check_profile_link("Thông tin liên hệ: [GitHub / Portfolio Link]")
     assert score_a == 3.5
     assert "ẩn danh" in fb_a.lower()
 
-    # 3. Không có link
-    score_empty, fb_empty = check_profile_link("Nguyen Van A - 0987654321")
+    score_empty, _ = check_profile_link("Nguyen Van A - 0987654321")
     assert score_empty == 0.0
 
 
 def test_merged_projects_experience_alias():
     """Kiểm tra nhận diện alias gộp Projects & Experience trên CV 1 trang."""
-    from core.section_parser import detect_section_header
     assert detect_section_header("PROJECTS & EXPERIENCE") == "projects"
     assert detect_section_header("Dự án & Kinh nghiệm") == "projects"
     assert detect_section_header("Work History") == "experience"
-

@@ -1,25 +1,28 @@
+from core.ats_scorer import evaluate_cv_ats
+from core.domain_classifier import DomainClassifier
 from core.intake import extract_cv
 from core.section_parser import parse_cv_sections
-from core.skills_extractor import analyze_cv_skills
-from core.ats_scorer import evaluate_cv_ats
+from core.skills_extractor import analyze_cv_for_it_scale
 from tests.test_utils import get_test_cvs, render_table, truncate_text
 
-# JD mẫu để kiểm thử tính năng so khớp trực tiếp
+# JD mẫu CNTT để kiểm thử đối chiếu trực tiếp trên thang chuẩn CNTT
 SAMPLE_JD = """
-Tuyển dụng Backend Developer Fresher / Junior:
-- Thành thạo Java (Spring Boot) hoặc Python (FastAPI/Django) hoặc Node.js.
-- Có kinh nghiệm với cơ sở dữ liệu quan hệ (PostgreSQL / MySQL) và Redis.
-- Hiểu rõ RESTful API, OOP, Docker, Git và CI/CD.
+Tuyển dụng Software Developer / IT Engineer Fresher - Junior:
+- Thành thạo Python (FastAPI/Django) hoặc Java (Spring Boot) hoặc JavaScript/TypeScript.
+- Có kinh nghiệm làm việc với cơ sở dữ liệu (PostgreSQL / MySQL / Redis) và RESTful API.
+- Nắm vững OOP, Unit Testing, Git, Docker và quy trình CI/CD.
 """
 
 
 def test_stage4_samples():
     cv_files = get_test_cvs()
     if not cv_files:
-        print("❌ Không tìm thấy file PDF nào!")
+        print("Khong tim thay file PDF nao!")
         return
 
-    # Bảng 1: Chi tiết 4 Trụ cột Điểm ATS (theo mô hình Product)
+    classifier = DomainClassifier()
+
+    # Bảng 1: Chi tiết 4 trụ cột điểm ATS trên thang chuẩn CNTT
     headers_breakdown = [
         "STT",
         "Tên File CV",
@@ -33,40 +36,44 @@ def test_stage4_samples():
     alignments_breakdown = ["center", "left", "center", "center", "center", "center", "right", "center"]
     rows_breakdown = []
 
-    # Bảng 2: So sánh Đa mô hình (Product vs Outsourcing vs Startup vs Custom JD)
-    headers_archetypes = [
+    # Bảng 2: So sánh thang chuẩn CNTT mặc định vs Custom IT JD
+    headers_compare = [
         "STT",
         "Tên File CV",
-        "Product",
-        "Outsourcing",
-        "Startup",
+        "Ngành",
+        "Nền tảng (/45)",
+        "Sẵn sàng IT (/55)",
+        "Thang CNTT",
         "Custom JD",
-        "Kỹ năng Ẩn",
-        "Lỗ hổng cốt lõi (Missing Skills Product)",
+        "Missing Skills",
     ]
-    alignments_archetypes = ["center", "left", "center", "center", "center", "center", "left", "left"]
-    rows_archetypes = []
+    alignments_compare = ["center", "left", "center", "center", "center", "center", "center", "left"]
+    rows_compare = []
 
-    total_product_score = 0.0
+    total_it_score = 0.0
+    valid_count = 0
 
     for idx, pdf_path in enumerate(cv_files, 1):
         intake_res = extract_cv(pdf_path)
         if not intake_res.is_valid:
             continue
 
+        valid_count += 1
         sections = parse_cv_sections(intake_res.clean_text)
-        skills = analyze_cv_skills(sections)
+        detected = classifier.predict(intake_res.clean_text).domain
+        skills = analyze_cv_for_it_scale(sections, detected_domain=detected)
 
-        # Chấm Product
-        res_prod = evaluate_cv_ats(
+        res_it = evaluate_cv_ats(
             sections=sections,
             all_found_skills=skills.all_found_skills,
             explicit_skills=skills.explicit_skills,
             implicit_skills=skills.implicit_skills,
-            archetype="product",
+            domain="it",
+            detected_domain=detected,
+            origin_domain_skills=skills.origin_domain_skills,
         )
-        total_product_score += res_prod.total_score
-        b = res_prod.breakdown
+        total_it_score += res_it.total_score
+        b = res_it.breakdown
 
         rows_breakdown.append([
             str(idx),
@@ -75,64 +82,51 @@ def test_stage4_samples():
             f"{b['skill_coverage']:.1f}",
             f"{b['impact_and_metrics']:.1f}",
             f"{b['presentation_and_links']:.1f}",
-            f"{res_prod.total_score:.1f} đ",
-            res_prod.match_level,
+            f"{res_it.total_score:.1f} d",
+            res_it.match_level,
         ])
 
-        # Chấm Outsourcing & Startup & JD
-        res_out = evaluate_cv_ats(
-            sections=sections,
-            all_found_skills=skills.all_found_skills,
-            explicit_skills=skills.explicit_skills,
-            implicit_skills=skills.implicit_skills,
-            archetype="outsourcing",
-        )
-        res_start = evaluate_cv_ats(
-            sections=sections,
-            all_found_skills=skills.all_found_skills,
-            explicit_skills=skills.explicit_skills,
-            implicit_skills=skills.implicit_skills,
-            archetype="startup",
-        )
         res_jd = evaluate_cv_ats(
             sections=sections,
             all_found_skills=skills.all_found_skills,
             explicit_skills=skills.explicit_skills,
             implicit_skills=skills.implicit_skills,
-            archetype="product",
             jd_text=SAMPLE_JD,
+            domain="it",
+            detected_domain=detected,
+            origin_domain_skills=skills.origin_domain_skills,
         )
 
-        missing_flat = [s for lst in res_prod.missing_skills.values() for s in lst]
-        missing_preview = truncate_text(", ".join(missing_flat), 38) if missing_flat else "(Đã đạt kỳ vọng)"
+        missing_flat = [s for lst in res_it.missing_skills.values() for s in lst]
+        missing_preview = truncate_text(", ".join(missing_flat), 38) if missing_flat else "(Đạt kỳ vọng)"
 
-        rows_archetypes.append([
+        rows_compare.append([
             str(idx),
             truncate_text(pdf_path.name, 28),
-            f"{res_prod.total_score:.1f}",
-            f"{res_out.total_score:.1f}",
-            f"{res_start.total_score:.1f}",
+            res_it.detected_domain.upper(),
+            f"{res_it.foundation_score:.1f}",
+            f"{res_it.it_readiness_score:.1f}",
+            f"{res_it.total_score:.1f}",
             f"{res_jd.total_score:.1f}",
-            truncate_text(", ".join(res_prod.unlisted_project_skills), 25) or "—",
             missing_preview,
         ])
 
     render_table(
         headers=headers_breakdown,
         rows=rows_breakdown,
-        title="KẾT QUẢ KIỂM THỬ CHẶNG 4: BẢNG ĐIỂM ATS 4 TRỤ CỘT (PRODUCT ARCHETYPE)",
+        title="KẾT QUẢ KIỂM THỬ CHẶNG 4: BẢNG ĐIỂM ATS 4 TRỤ CỘT (THANG CHUẨN CNTT)",
         alignments=alignments_breakdown,
     )
 
     render_table(
-        headers=headers_archetypes,
-        rows=rows_archetypes,
-        title="SO SÁNH ĐIỂM SỐ ĐA MÔ HÌNH (PRODUCT vs OUTSOURCING vs STARTUP vs CUSTOM JD)",
-        alignments=alignments_archetypes,
+        headers=headers_compare,
+        rows=rows_compare,
+        title="SO SÁNH THANG CHUẨN CNTT MẶC ĐỊNH vs CUSTOM IT JD",
+        alignments=alignments_compare,
     )
 
-    avg_score = round(total_product_score / len(cv_files), 1)
-    print(f"📊 Điểm ATS trung bình toàn bộ tập CV (Mô hình Product): {avg_score} / 100 điểm\n")
+    avg_score = round(total_it_score / max(valid_count, 1), 1)
+    print(f"Diem ATS trung binh tren thang CNTT ({valid_count} CV): {avg_score} / 100 diem\n")
 
 
 if __name__ == "__main__":
