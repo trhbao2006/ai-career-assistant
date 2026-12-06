@@ -60,7 +60,10 @@ main
 - [x] **Task 3.2 - Xây dựng Dashboard Streamlit (`app.py`) hiển thị thang CNTT và hiệu chỉnh trái ngành**
   - Xây dựng tầng pipeline thuần Python (`load_sample_it_jds`, `run_cv_analysis_pipeline`, `record_to_view_payload`) để dùng chung cho giao diện và kiểm thử tự động.
   - Xây dựng giao diện Streamlit gồm Sidebar (Upload PDF, chọn ngành, chọn 10 JD mẫu từ Builtin + LinkedIn JDs, bật/tắt Gemini Live API, lịch sử SQLite Xem/Xóa) và 2 Tab hiển thị đầy đủ điểm 4 trụ cột, tách điểm Nền tảng (/45) vs Sẵn sàng CNTT (/55), tải `resume.json`/`resume.md`, nhận xét AI 2 nhánh.
-- [ ] **Task 3.3 - Kiểm thử E2E (Offline + Live Gemini)**
+- [x] **Task 3.3 - Kiểm thử E2E (Offline + Live Gemini)**
+  - Tạo `tests/test_e2e_app.py` (5 test: E2E PDF IT + SQLite, E2E PDF trái ngành + Experience Fallback, Guardrail PDF lỗi, `AppTest` giao diện `app.py`, và test Gemini Live tùy chọn).
+  - Chạy kiểm chứng thực tế trên CV thật IT (`CV_backend_1.pdf`: 85.0d) và CV thật ngoài IT (`001b0f5d-5fa7-470c-a66d-a6af91577d57.pdf`: 38.5d, Nền tảng 35.5/45 -> gợi ý Data Analyst).
+  - Kiểm chứng thành công với `flake8` (0 lỗi) và `pytest -v` (43 passed, 2 skipped).
 
 ---
 

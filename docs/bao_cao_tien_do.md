@@ -163,7 +163,7 @@
 | :---: | :--- | :--- | :--- |
 | **3.1** | Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`) và Unit Tests | Hoàn thành | `flake8` 0 lỗi; `pytest tests/test_database.py -v` đạt **2 passed** |
 | **3.2** | Xây dựng Dashboard Web Streamlit (`app.py`) | Hoàn thành | `flake8` 0 lỗi; import sạch và nạp thành công 10 JD mẫu (4 builtin + 6 LinkedIn JDs) |
-| **3.3** | Kiểm thử E2E (Offline + UI AppTest + Live tùy chọn) và chốt Giai đoạn 3 | Chưa làm | - |
+| **3.3** | Kiểm thử E2E (Offline + UI AppTest + Live tùy chọn) và chốt Giai đoạn 3 | Hoàn thành | `flake8` 0 lỗi; `pytest -v` đạt **43 passed, 2 skipped**; smoke test E2E CV thật IT & ngoài IT OK |
 
 ### Task 3.1 - Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`)
 - **Công việc đã thực hiện:**
@@ -187,3 +187,31 @@
 - **Kiểm chứng Task 3.2:**
   - `flake8` trên `app.py`: đạt **0 lỗi**.
   - Kiểm tra import `app.load_sample_it_jds()`: nạp thành công **10 JD mẫu** (4 mẫu builtin + 6 mẫu đại diện các vị trí CNTT từ `linkedin_jds`), không phát sinh ký tự trang trí/emoji.
+
+### Task 3.3 - Kiểm thử E2E (Offline + UI AppTest + Live tùy chọn) và chốt Giai đoạn 3
+- **Công việc đã thực hiện:**
+  1. Xây dựng `tests/test_e2e_app.py` gồm 5 bài kiểm thử:
+     - `test_e2e_pipeline_it_pdf_and_sqlite_history`: kiểm thử trọn luồng PDF CNTT -> lưu & đọc lại từ SQLite.
+     - `test_e2e_pipeline_non_it_pdf_experience_fallback`: kiểm thử PDF Kinh tế thiếu mục Projects -> tự động kích hoạt Experience Fallback, `advice_mode="cross_domain"`, xuất mã ESCO và bằng chứng LinkedIn JDs.
+     - `test_e2e_pipeline_invalid_pdf_guardrail`: kiểm thử chặn tệp PDF hỏng và không ghi bản ghi rác vào SQLite.
+     - `test_streamlit_app_renders_without_exception`: dùng `streamlit.testing.v1.AppTest` chạy `app.py` xác minh giao diện render không phát sinh ngoại lệ hay tệp `.db` dư thừa.
+     - `test_e2e_live_gemini_optional`: gắn cờ `@pytest.mark.skipif(os.getenv("RUN_LIVE_LLM_TEST") != "true")` cho kiểm thử Gemini Live tùy chọn.
+  2. Chạy kiểm chứng thực tế trên 2 CV PDF thật (từ `tests/CV Test/` và `dataset/vn_real_pdfs/non_it_domain/`) cùng toàn bộ bộ test CI.
+- **Kiểm chứng Task 3.3 và tổng kết Giai đoạn 3:**
+  - `flake8` toàn repo: **0 lỗi**.
+  - `pytest -v`: **43 passed, 2 skipped** (`test_stage5_samples` và `test_e2e_live_gemini_optional` bỏ qua mặc định khi `RUN_LIVE_LLM_TEST != "true"`).
+  - Kiểm thử thực tế trên 2 PDF thật (chế độ Offline):
+    - `tests/CV Test/CV_backend_1.pdf`: `mode=it`, `domain=it`, tổng điểm **85.0 / 100** (Nền tảng `45.0/45`, Sẵn sàng CNTT `40.0/55`).
+    - `dataset/vn_real_pdfs/non_it_domain/001b0f5d-5fa7-470c-a66d-a6af91577d57.pdf`: `mode=cross_domain`, `domain=economics`, tổng điểm **38.5 / 100** (Nền tảng `35.5/45`, Sẵn sàng CNTT `3.0/55`, `fallback=True`), AI hiệu chỉnh gợi ý vai trò `Data Analyst (Phân tích Dữ liệu)`.
+  - Không phát sinh tệp `.db` hay thư mục `data/` rác trong workspace sau khi chạy toàn bộ test.
+
+| Hạng mục kiểm tra Giai đoạn 3 | Lệnh thực thi | Kết quả đo được thực tế |
+| :--- | :--- | :--- |
+| Kiểm tra cú pháp & biến lỗi | `.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics` | **0 lỗi** (exit code 0) |
+| Bộ kiểm thử tự động toàn repo | `.\venv\Scripts\python.exe -m pytest -v` | **43 passed, 2 skipped** (+7 bài test mới ở Giai đoạn 3) |
+| Khởi chạy giao diện người dùng | `.\venv\Scripts\streamlit.exe run app.py` | Sẵn sàng mở trực tiếp trên trình duyệt (đã xác minh qua `AppTest`) |
+
+### Danh sách commit Giai đoạn 3 trên nhánh `main` (chưa push)
+1. `d95aad4` - feat(db): xay dung tang luu lich su phan tich CV bang SQLite
+2. `2ac90c7` - feat(ui): xay dung dashboard Streamlit cham diem CNTT va hieu chinh trai nganh
+3. Commit Task 3.3 hiện tại - `test(e2e): bo sung kiem thu E2E pipeline UI va chot giai doan 3`
