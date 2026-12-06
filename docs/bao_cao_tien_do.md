@@ -13,7 +13,7 @@
 | **1.1** | Tách phạm vi Giai đoạn 1, gom nền Chặng 2.5 và khởi tạo báo cáo | Hoàn thành | `flake8` 2 tệp nền đạt 0 lỗi; đã gộp fast-forward vào `main`; stash Giai đoạn 2 an toàn |
 | **1.2** | Thống nhất thang chấm CNTT và gắn ngữ cảnh trái ngành trong Core Engine | Hoàn thành | `flake8` toàn repo đạt **0 lỗi** (xử lý hết 4 lỗi `F821`) |
 | **1.3** | Đồng bộ toàn bộ bộ kiểm thử Chặng 1-4 và kịch bản IT vs Trái ngành | Hoàn thành | `flake8` 0 lỗi; `pytest -v` đạt **30 passed, 1 skipped** |
-| **1.4** | Kiểm chứng tổng thể CI local và chốt báo cáo Giai đoạn 1 | Chưa làm | - |
+| **1.4** | Kiểm chứng tổng thể CI local và chốt báo cáo Giai đoạn 1 | Hoàn thành | `flake8` 0 lỗi; `pytest -v` 30 passed / 1 skipped; benchmark 8 CV đạt **76.5 / 100** |
 
 ---
 
@@ -65,3 +65,31 @@
 - **Kiểm chứng Task 1.3:**
   - `flake8` toàn repo: **0 lỗi**.
   - `pytest -v`: **30 passed, 1 skipped** (`test_stage5_samples` bỏ qua mặc định khi `RUN_LIVE_LLM_TEST != "true"`).
+
+### Task 1.4 - Kiểm chứng tổng thể CI local và chốt Giai đoạn 1
+- **Công việc đã thực hiện:**
+  1. Chạy kiểm chứng toàn bộ bộ công cụ CI và kịch bản thực nghiệm trên nhánh `main` (không thực hiện `git push`).
+  2. Kiểm tra trạng thái Git và xác nhận `stash@{0}` (`wip-stage2-career-transition-and-context`) còn nguyên vẹn cho Giai đoạn 2.
+  3. Tổng hợp số liệu thực tế vào bảng dưới đây để người dùng rà soát trước khi sang Giai đoạn 2.
+
+---
+
+## 3. Bảng tổng hợp kết quả kiểm chứng Giai đoạn 1
+
+| Hạng mục kiểm tra | Lệnh thực thi | Kết quả đo được thực tế |
+| :--- | :--- | :--- |
+| Kiểm tra cú pháp & biến lỗi | `.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics` | **0 lỗi** (exit code 0) |
+| Bộ kiểm thử tự động toàn repo | `.\venv\Scripts\python.exe -m pytest -v` | **30 passed, 1 skipped** (`test_stage5_samples` bỏ qua mặc định khi chưa bật `RUN_LIVE_LLM_TEST=true`) |
+| Kiểm thử bảng điểm thang CNTT trên 8 CV mẫu | `.\venv\Scripts\python.exe -m tests.test_ats_scorer` | **76.5 / 100 điểm** trung bình (8/8 CV chạy thành công; 4/8 CV đạt >= 80 điểm) |
+| Bảo toàn công việc Giai đoạn 2 | `git stash list` | Còn nguyên `stash@{0}: On feature/multidomain-core: wip-stage2-career-transition-and-context` |
+
+### Danh sách commit trên nhánh `main` (chưa push lên `origin/main`)
+1. `029c4bf` - Bo Taxonomy moi, da nganh
+2. `6b53da6` - chore(core): tach pham vi giai doan 1, bo sung router nganh va khoi tao bao cao
+3. `9580ccd` - refactor(ats): thong nhat thang cham CNTT va gan ngu canh trai nganh
+4. `18f4f28` - test(core): dong bo bo test chang 1-4 theo thang cham CNTT va trai nganh
+5. Commit Task 1.4 hiện tại - `docs(report): tong hop ket qua kiem chung va chot giai doan 1`
+
+### Lưu ý ghi nhận sau khi chạy `tests.test_ats_scorer` trên 8 CV mẫu
+- Trong 8 CV phần mềm mẫu (`tests/CV Test/`), có 4 CV (`CV_Backend_Developer.pdf`, `CV_Computer_Science_AI_Backend.pdf`, `CV_Fullstack_Web_Developer.pdf`, `CV_Software_Engineer_Java.pdf`) được bộ phân loại TF-IDF ở Chặng 2.5 gán nhãn `ENGINEERING` thay vì `IT` (do đặc trưng dữ liệu huấn luyện tiếng Anh giữa nhóm Kỹ sư/Software và Engineering).
+- Nhờ cơ chế chấm thống nhất trên thang CNTT (`domain="it"`), 4 CV này vẫn được chấm đúng năng lực CNTT (`85.0`, `69.3`, `80.0`, `85.0`), nhưng có thể cân nhắc bổ sung hậu kiểm quy tắc từ khóa IT trong `DomainClassifier` ở bước tinh chỉnh nếu muốn giảm nhầm lẫn `IT` <-> `ENGINEERING`.

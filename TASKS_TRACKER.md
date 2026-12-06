@@ -29,8 +29,9 @@ main
 - [x] **Task 1.3 - Đồng bộ bộ Test Chặng 1-4 và kiểm thử kịch bản IT vs Trái ngành**
   - Cập nhật `test_unit_core.py`, `test_taxonomies.py`, `test_multidomain_pipeline.py`, `test_skills_extractor.py`, `test_ats_scorer.py`, `test_resume_schema.py`, `test_utils.py`, `test_llm_advisor.py`, `test_single_cv.py`.
   - Kiểm chứng thành công với `flake8` (0 lỗi) và `pytest -v` (30 passed, 1 skipped).
-- [ ] **Task 1.4 - Kiểm chứng tổng thể CI local và chốt báo cáo Giai đoạn 1**
-  - Chạy `flake8`, `pytest -v`, `python -m tests.test_ats_scorer`, chốt số liệu thực tế vào `docs/bao_cao_tien_do.md` (không tự ý push).
+- [x] **Task 1.4 - Kiểm chứng tổng thể CI local và chốt báo cáo Giai đoạn 1**
+  - Chạy `flake8`, `pytest -v` (30 passed, 1 skipped), `python -m tests.test_ats_scorer` (trung bình 76.5/100 trên 8 CV mẫu).
+  - Chốt số liệu thực tế vào `docs/bao_cao_tien_do.md` trên nhánh `main` (chưa push theo yêu cầu).
 
 ---
 
