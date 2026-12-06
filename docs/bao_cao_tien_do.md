@@ -1,7 +1,7 @@
-# Báo cáo Tiến độ Giai đoạn 1 - AI Career Assistant
+# Báo cáo Tiến độ Dự án - AI Career Assistant
 
-- **Nhánh Git thực hiện:** `main` (đã gộp fast-forward từ `feature/multidomain-core` theo quy trình commit trực tiếp vào `main`)
-- **Mục tiêu Giai đoạn 1:** Hoàn thiện lõi phân tích và chấm điểm CV thống nhất theo **thang chuẩn Công nghệ thông tin (CNTT)**, kết hợp bộ phân loại ngành Chặng 2.5 để nhận diện CV trái ngành và gắn ngữ cảnh ngành gốc/kỹ năng chuyển đổi phục vụ hiệu chỉnh nhận xét bằng AI ở các giai đoạn sau.
+- **Nhánh Git thực hiện:** `main` (commit tuần tự từng task trực tiếp vào `main`)
+- **Mục tiêu tổng thể:** Hoàn thiện lõi phân tích và chấm điểm CV thống nhất theo **thang chuẩn Công nghệ thông tin (CNTT)** (Giai đoạn 1), sau đó xây dựng tầng **Cố vấn AI 2 nhánh** sử dụng dữ liệu JobHop/ESCO và LinkedIn IT JDs để đánh giá CV CNTT và hiệu chỉnh nhận xét công bằng cho CV trái ngành (Giai đoạn 2).
 - **Tệp theo dõi kế hoạch:** [`TASKS_TRACKER.md`](../TASKS_TRACKER.md)
 
 ---
@@ -93,3 +93,24 @@
 ### Lưu ý ghi nhận sau khi chạy `tests.test_ats_scorer` trên 8 CV mẫu
 - Trong 8 CV phần mềm mẫu (`tests/CV Test/`), có 4 CV (`CV_Backend_Developer.pdf`, `CV_Computer_Science_AI_Backend.pdf`, `CV_Fullstack_Web_Developer.pdf`, `CV_Software_Engineer_Java.pdf`) được bộ phân loại TF-IDF ở Chặng 2.5 gán nhãn `ENGINEERING` thay vì `IT` (do đặc trưng dữ liệu huấn luyện tiếng Anh giữa nhóm Kỹ sư/Software và Engineering).
 - Nhờ cơ chế chấm thống nhất trên thang CNTT (`domain="it"`), 4 CV này vẫn được chấm đúng năng lực CNTT (`85.0`, `69.3`, `80.0`, `85.0`), nhưng có thể cân nhắc bổ sung hậu kiểm quy tắc từ khóa IT trong `DomainClassifier` ở bước tinh chỉnh nếu muốn giảm nhầm lẫn `IT` <-> `ENGINEERING`.
+
+
+---
+
+## 4. Giai đoạn 2 - Cố vấn AI 2 nhánh hiệu chỉnh từ Dataset
+
+| Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
+| :---: | :--- | :--- | :--- |
+| **2.1** | Khôi phục `core/career_transitions.py` và kết nối benchmark JD CNTT từ `dataset/` | Hoàn thành | `flake8` 0 lỗi; đọc đủ 2.965 nghề ESCO và 22 JD Data Analyst cục bộ + fallback CI |
+| **2.2** | Thiết kế bộ điều phối nhận xét 2 nhánh trong `core/llm_advisor.py` | Chưa làm | - |
+| **2.3** | Hoàn thiện bộ kiểm thử Chặng 5 và chốt Giai đoạn 2 | Chưa làm | - |
+
+### Task 2.1 - Khôi phục `core/career_transitions.py` và kết nối dữ liệu benchmark JD IT
+- **Công việc đã thực hiện:**
+  1. Khôi phục `core/career_transitions.py` từ `stash@{0}` giữ nguyên tầng tri thức chuyển nghề JobHop/ESCO (1.344 cặp lộ trình, 2.965 nghề chuẩn ESCO, 33 vai trò IT-lite, khớp song ngữ Việt-Anh và `BUILTIN_TRANSITION_SUMMARY` fallback khi chạy trên CI).
+  2. Bổ sung tầng tra cứu benchmark JD CNTT từ `dataset/linkedin_jds/jds_clean.csv` kèm `BUILTIN_IT_JD_BENCHMARKS` cho CI:
+     - `IT_JD_TRACK_PATTERNS` cho 6 nhóm vị trí (`Data Analyst`, `Business Analyst`, `QA / QC Tester`, `IT Support / Helpdesk`, `IT Project / Product Manager`, `Software Developer`).
+     - `ITJDBenchmark`, `_resolve_jd_track()`, `_load_jd_benchmarks_from_csv()` (dùng cache theo đường dẫn), `get_it_jd_benchmark()` và `format_jd_benchmark_block()`.
+- **Kiểm chứng Task 2.1:**
+  - `flake8` trên `core/career_transitions.py`: đạt **0 lỗi**.
+  - Kiểm thử trực tiếp bằng Python: `CareerTransitionKnowledgeBase()` nạp thành công `dataset_files` (2.965 nhãn ESCO); `get_it_jd_benchmark("Data Analyst")` đọc thành công 22 JD từ `linkedin_jds` cục bộ và tự động fallback sang `builtin_jd_benchmark` khi thiếu thư mục `dataset/`.

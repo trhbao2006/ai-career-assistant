@@ -37,7 +37,9 @@ main
 
 ## Giai đoạn 2 - Cố vấn AI 2 nhánh hiệu chỉnh từ Dataset
 
-- [ ] **Task 2.1 - Khôi phục `core/career_transitions.py` và kết nối dữ liệu JD IT mẫu từ `dataset/`**
+- [x] **Task 2.1 - Khôi phục `core/career_transitions.py` và kết nối dữ liệu JD IT mẫu từ `dataset/`**
+  - Khôi phục `core/career_transitions.py` từ `stash@{0}` (đọc 1.344 lộ trình JobHop & 2.965 nghề ESCO kèm fallback `BUILTIN_TRANSITION_SUMMARY`).
+  - Bổ sung tầng tra cứu benchmark JD CNTT từ `dataset/linkedin_jds/jds_clean.csv` (`get_it_jd_benchmark`, `format_jd_benchmark_block`) kèm `BUILTIN_IT_JD_BENCHMARKS` cho CI.
 - [ ] **Task 2.2 - Thiết kế bộ điều phối nhận xét 2 nhánh (`advise_it_cv` vs `advise_cross_domain_cv`) trong `core/llm_advisor.py`**
 - [ ] **Task 2.3 - Hoàn thiện Test Chặng 5 (Offline + Live Gemini) và kiểm chứng CI**
 
