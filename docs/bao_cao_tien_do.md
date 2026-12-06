@@ -162,7 +162,7 @@
 | Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
 | :---: | :--- | :--- | :--- |
 | **3.1** | Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`) và Unit Tests | Hoàn thành | `flake8` 0 lỗi; `pytest tests/test_database.py -v` đạt **2 passed** |
-| **3.2** | Xây dựng Dashboard Web Streamlit (`app.py`) | Chưa làm | - |
+| **3.2** | Xây dựng Dashboard Web Streamlit (`app.py`) | Hoàn thành | `flake8` 0 lỗi; import sạch và nạp thành công 10 JD mẫu (4 builtin + 6 LinkedIn JDs) |
 | **3.3** | Kiểm thử E2E (Offline + UI AppTest + Live tùy chọn) và chốt Giai đoạn 3 | Chưa làm | - |
 
 ### Task 3.1 - Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`)
@@ -175,3 +175,15 @@
 - **Kiểm chứng Task 3.1:**
   - `flake8` trên `core/database.py` và `tests/test_database.py`: đạt **0 lỗi**.
   - `pytest tests/test_database.py -v`: đạt **2 passed**.
+
+### Task 3.2 - Xây dựng Dashboard Web Streamlit (`app.py`)
+- **Công việc đã thực hiện:**
+  1. Thiết kế tầng điều phối thuần Python trong `app.py` (`BUILTIN_SAMPLE_IT_JDS`, `load_sample_it_jds()`, `run_cv_analysis_pipeline()`, `record_to_view_payload()`) tách biệt khỏi các lệnh vẽ UI `st.*` để tái sử dụng cho cả giao diện lẫn kiểm thử E2E.
+  2. Xây dựng giao diện Dashboard Streamlit (`main()`):
+     - **Sidebar:** Upload PDF (1-5 trang), tùy chọn nhóm ngành (`Tự động` hoặc chọn tay 8 nhóm), chọn JD CNTT mẫu (kết hợp 4 mẫu builtin + 6 mẫu trích từ `dataset/linkedin_jds/jds_clean.csv`) hoặc dán JD riêng, chọn vị trí IT-lite ưu tiên, công tắc bật/tắt Gemini Live API (tự động nhận diện `GEMINI_API_KEY` từ `.env` hoặc chạy Offline Fallback), cùng danh sách lịch sử SQLite hỗ trợ Xem lại và Xóa từng phiên.
+     - **Khu vực kết quả chính:** Hiển thị 4 thẻ `st.metric` (Điểm tổng thang CNTT, Xếp loại, Nền tảng CV `/45`, Sẵn sàng CNTT `/55`), thông báo tự động khi nhận diện CV trái ngành hoặc kích hoạt Experience Fallback.
+     - **Tab 1 - Điểm ATS & Kỹ năng CNTT:** Biểu đồ cột 4 trụ cột (`st.bar_chart`), kỹ năng CNTT khai báo/ẩn, Transferable Skills, kỹ năng ngành gốc (nếu trái ngành), Skill Gap, phản hồi hệ thống và 2 nút tải `resume.json` / `resume.md`.
+     - **Tab 2 - Nhận xét & Tối ưu AI:** Tự động hiển thị giao diện chuyên biệt cho **CV CNTT** (`verdict_summary`, điểm mạnh/trừ, bảng đề xuất hành động, thẻ viết lại Google XYZ kèm nút copy trên `st.code`) hoặc **CV trái ngành** (điểm sẵn sàng chuyển ngành, bằng chứng JobHop/ESCO + LinkedIn IT JDs, Top vị trí IT-lite kèm mã ESCO, Re-framing kinh nghiệm, Đồ án Capstone, Lộ trình 90 ngày).
+- **Kiểm chứng Task 3.2:**
+  - `flake8` trên `app.py`: đạt **0 lỗi**.
+  - Kiểm tra import `app.load_sample_it_jds()`: nạp thành công **10 JD mẫu** (4 mẫu builtin + 6 mẫu đại diện các vị trí CNTT từ `linkedin_jds`), không phát sinh ký tự trang trí/emoji.

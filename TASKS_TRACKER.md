@@ -57,7 +57,9 @@ main
   - Cấu hình `.gitignore` loại trừ `*.db`, `*.sqlite`, `*.sqlite3` và thư mục `data/`.
   - Tạo `core/database.py` với bảng `analysis_history` và các hàm `init_db`, `save_analysis`, `list_analyses`, `get_analysis_by_id`, `delete_analysis`, `clear_analyses` (tự động đóng kết nối, không tạo file DB rác khi chưa có dữ liệu).
   - Tạo `tests/test_database.py` kiểm thử đủ cả 2 nhánh IT vs trái ngành trên `tmp_path` (`flake8` 0 lỗi, `pytest` 2/2 passed).
-- [ ] **Task 3.2 - Xây dựng Dashboard Streamlit (`app.py`) hiển thị thang CNTT và hiệu chỉnh trái ngành**
+- [x] **Task 3.2 - Xây dựng Dashboard Streamlit (`app.py`) hiển thị thang CNTT và hiệu chỉnh trái ngành**
+  - Xây dựng tầng pipeline thuần Python (`load_sample_it_jds`, `run_cv_analysis_pipeline`, `record_to_view_payload`) để dùng chung cho giao diện và kiểm thử tự động.
+  - Xây dựng giao diện Streamlit gồm Sidebar (Upload PDF, chọn ngành, chọn 10 JD mẫu từ Builtin + LinkedIn JDs, bật/tắt Gemini Live API, lịch sử SQLite Xem/Xóa) và 2 Tab hiển thị đầy đủ điểm 4 trụ cột, tách điểm Nền tảng (/45) vs Sẵn sàng CNTT (/55), tải `resume.json`/`resume.md`, nhận xét AI 2 nhánh.
 - [ ] **Task 3.3 - Kiểm thử E2E (Offline + Live Gemini)**
 
 ---
