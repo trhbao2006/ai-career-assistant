@@ -44,7 +44,10 @@ main
   - Xóa bỏ phần Backend/Archetype cũ (`ArchitectureUpgradeItem`, `suggest_architecture_upgrades()`).
   - Xây dựng Nhánh A (`CVAdviceResult`, `advise_it_cv()`) và Nhánh B (`CareerTransitionAdviceResult`, `advise_cross_domain_cv()`) nối `JobHop/ESCO` + `LinkedIn IT JDs` kèm điểm tách Nền tảng (/45) vs Sẵn sàng CNTT (/55).
   - Thêm hàm điều phối thống nhất `advise()` rẽ nhánh tự động theo cờ `is_cross_domain`.
-- [ ] **Task 2.3 - Hoàn thiện Test Chặng 5 (Offline + Live Gemini) và kiểm chứng CI**
+- [x] **Task 2.3 - Hoàn thiện Test Chặng 5 (Offline + Live Gemini) và kiểm chứng CI**
+  - Khôi phục và nâng cấp `tests/test_career_transition_advisor.py` (7 test end-to-end, JD benchmark + CI fallback, điều phối 2 nhánh offline).
+  - Đồng bộ `tests/test_llm_advisor.py` và `tests/test_single_cv.py` (hỗ trợ `--offline`, xóa emoji/ký tự lạ).
+  - Kiểm chứng thành công với `flake8` (0 lỗi), `pytest -v` (37 passed, 1 skipped) và `python -m tests.test_single_cv 0 --offline`.
 
 ---
 

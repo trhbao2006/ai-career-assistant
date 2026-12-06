@@ -103,7 +103,7 @@
 | :---: | :--- | :--- | :--- |
 | **2.1** | Khôi phục `core/career_transitions.py` và kết nối benchmark JD CNTT từ `dataset/` | Hoàn thành | `flake8` 0 lỗi; đọc đủ 2.965 nghề ESCO và 22 JD Data Analyst cục bộ + fallback CI |
 | **2.2** | Thiết kế bộ điều phối nhận xét 2 nhánh trong `core/llm_advisor.py` | Hoàn thành | `flake8` 0 lỗi; `GenerateContentConfig` hợp lệ với cả 2 schema `CVAdviceResult` & `CareerTransitionAdviceResult` |
-| **2.3** | Hoàn thiện bộ kiểm thử Chặng 5 và chốt Giai đoạn 2 | Chưa làm | - |
+| **2.3** | Hoàn thiện bộ kiểm thử Chặng 5 và chốt Giai đoạn 2 | Hoàn thành | `flake8` 0 lỗi; `pytest -v` đạt **37 passed, 1 skipped**; smoke test offline OK |
 
 ### Task 2.1 - Khôi phục `core/career_transitions.py` và kết nối dữ liệu benchmark JD IT
 - **Công việc đã thực hiện:**
@@ -125,3 +125,31 @@
 - **Kiểm chứng Task 2.2:**
   - `flake8` toàn repo: đạt **0 lỗi**.
   - `types.GenerateContentConfig` kiểm tra hợp lệ với cả `CVAdviceResult` và `CareerTransitionAdviceResult` trên `google-genai`.
+
+### Task 2.3 - Hoàn thiện Test Chặng 5, kiểm chứng CI và chốt Giai đoạn 2
+- **Công việc đã thực hiện:**
+  1. Khôi phục và nâng cấp `tests/test_career_transition_advisor.py`:
+     - Cập nhật `test_end_to_end_non_it_transition_with_experience_fallback()` đi trọn luồng `DomainClassifier` -> `analyze_cv_for_it_scale()` -> `evaluate_cv_ats()` -> `advisor.advise(..., use_llm=False)`.
+     - Bổ sung `test_it_jd_benchmark_and_ci_fallback()` kiểm tra đọc `dataset/linkedin_jds/jds_clean.csv` cục bộ và tự động fallback `builtin_jd_benchmark` khi thiếu dataset.
+     - Bổ sung `test_advisor_two_branch_routing_offline()` kiểm chứng định tuyến 2 nhánh độc lập (CV IT -> `CVAdviceResult`, CV trái ngành -> `CareerTransitionAdviceResult`), không còn nội dung Backend/Redis lỗi thời.
+  2. Đồng bộ `tests/test_llm_advisor.py` và `tests/test_single_cv.py`:
+     - Chuyển sang luồng `DomainClassifier` + `analyze_cv_for_it_scale()` + `evaluate_cv_ats()` + `advisor.advise()`, hỗ trợ hiển thị cả 2 kiểu kết quả.
+     - Thêm cờ `--offline` trong `tests/test_single_cv.py` để chạy smoke test không cần gọi mạng, giữ `@skip_live_llm` mặc định cho `test_stage5_samples()`, đồng thời xóa sạch emoji và ký tự trang trí lạ.
+- **Kiểm chứng Task 2.3 và tổng kết Giai đoạn 2:**
+  - `flake8` toàn repo: **0 lỗi**.
+  - `pytest -v`: **37 passed, 1 skipped** (`test_stage5_samples` bỏ qua mặc định khi `RUN_LIVE_LLM_TEST != "true"`).
+  - `python -m tests.test_single_cv 0 --offline`: chạy thành công trên `CV_backend_1.pdf` (`85.0 / 100 d`, nhánh `IT Advisor`, đối chiếu 32 JD `Software Developer` từ `linkedin_jds`).
+
+| Hạng mục kiểm tra Giai đoạn 2 | Lệnh thực thi | Kết quả đo được thực tế |
+| :--- | :--- | :--- |
+| Kiểm tra cú pháp & biến lỗi | `.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics` | **0 lỗi** (exit code 0) |
+| Bộ kiểm thử tự động toàn repo | `.\venv\Scripts\python.exe -m pytest -v` | **37 passed, 1 skipped** (+7 bài test Giai đoạn 2 mới) |
+| Smoke test phân tích 1 CV offline | `.\venv\Scripts\python.exe -m tests.test_single_cv 0 --offline` | Thành công (85.0/100 điểm, đối chiếu 32 JD `linkedin_jds`) |
+
+### Danh sách commit Giai đoạn 2 trên nhánh `main` (chưa push)
+1. `e01c846` - feat(dataset): khoi phuc career_transitions va ket noi benchmark JD IT
+2. `74241b1` - feat(advisor): xay dung co van AI 2 nhanh IT va hieu chinh trai nganh theo dataset
+3. Commit Task 2.3 hiện tại - `test(advisor): hoan thien kiem thu co van AI 2 nhanh va chot giai doan 2`
+
+### Lưu ý quan trọng ghi nhận khi chạy thử nghiệm Giai đoạn 2
+- Trong chế độ Offline của `CV_backend_1.pdf`, hàm tách dòng theo `\n` ở `_extract_candidate_lines` đôi khi tách 1 câu mô tả PDF dài xuống dòng thành 2 mảnh (chế độ Gemini Online không bị do đọc toàn khối Structured Markdown). Có thể ghép dòng gãy câu ở bước tinh chỉnh sau nếu cần nâng chất lượng fallback offline.
