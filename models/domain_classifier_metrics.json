@@ -1,0 +1,155 @@
+{
+  "dataset_rows": 2481,
+  "train_rows": 1984,
+  "test_rows": 497,
+  "labels": [
+    "DESIGN_MEDIA",
+    "ECONOMICS",
+    "EDUCATION",
+    "ENGINEERING",
+    "HEALTHCARE",
+    "HR_ADMIN",
+    "IT",
+    "OTHER"
+  ],
+  "holdout_accuracy": 0.7223,
+  "holdout_macro_f1": 0.7099,
+  "holdout_weighted_f1": 0.7234,
+  "cv5_accuracy_mean": 0.6997,
+  "cv5_accuracy_std": 0.0245,
+  "cv5_macro_f1_mean": 0.6985,
+  "cv5_macro_f1_std": 0.0296,
+  "per_class": {
+    "DESIGN_MEDIA": {
+      "precision": 0.7424,
+      "recall": 0.7778,
+      "f1": 0.7597,
+      "support": 63
+    },
+    "ECONOMICS": {
+      "precision": 0.7852,
+      "recall": 0.7571,
+      "f1": 0.7709,
+      "support": 140
+    },
+    "EDUCATION": {
+      "precision": 0.5484,
+      "recall": 0.85,
+      "f1": 0.6667,
+      "support": 20
+    },
+    "ENGINEERING": {
+      "precision": 0.6842,
+      "recall": 0.7222,
+      "f1": 0.7027,
+      "support": 54
+    },
+    "HEALTHCARE": {
+      "precision": 0.6444,
+      "recall": 0.617,
+      "f1": 0.6304,
+      "support": 47
+    },
+    "HR_ADMIN": {
+      "precision": 0.8148,
+      "recall": 0.8148,
+      "f1": 0.8148,
+      "support": 27
+    },
+    "IT": {
+      "precision": 0.5455,
+      "recall": 0.75,
+      "f1": 0.6316,
+      "support": 24
+    },
+    "OTHER": {
+      "precision": 0.767,
+      "recall": 0.6475,
+      "f1": 0.7022,
+      "support": 122
+    }
+  },
+  "confusion_matrix": [
+    [
+      49,
+      3,
+      0,
+      5,
+      0,
+      0,
+      0,
+      6
+    ],
+    [
+      6,
+      106,
+      0,
+      5,
+      7,
+      1,
+      9,
+      6
+    ],
+    [
+      0,
+      1,
+      17,
+      1,
+      0,
+      0,
+      0,
+      1
+    ],
+    [
+      2,
+      6,
+      0,
+      39,
+      2,
+      0,
+      3,
+      2
+    ],
+    [
+      0,
+      7,
+      5,
+      2,
+      29,
+      1,
+      1,
+      2
+    ],
+    [
+      0,
+      2,
+      0,
+      0,
+      0,
+      22,
+      0,
+      3
+    ],
+    [
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      18,
+      4
+    ],
+    [
+      9,
+      10,
+      8,
+      4,
+      7,
+      3,
+      2,
+      79
+    ]
+  ],
+  "model_size_kb": 1072.5
+}

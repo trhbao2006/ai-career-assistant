@@ -63,9 +63,14 @@ def detect_section_header(line: str) -> Optional[str]:
     """
     clean_line = line.strip()
 
-    # 1. Bỏ qua dòng rỗng hoặc câu văn dài (> 50 ký tự hoặc > 6 từ)
+    # 1. Bỏ qua dòng rỗng hoặc câu văn dài (> 65 ký tự).
+    # Chỉ áp dụng giới hạn > 6 từ cho câu bình thường; cho phép đi qua nếu là tiêu đề bị vỡ font/dãn chữ
+    # của Canva/TopCV (ví dụ: "E D U C A T I O N", "MỤC T I Ê U N G HỀ N G HI ỆP" có độ dài token TB <= 2.5).
     words = clean_line.split()
-    if not clean_line or len(clean_line) > 50 or len(words) > 6:
+    if not clean_line or len(clean_line) > 65:
+        return None
+    avg_token_len = sum(len(w) for w in words) / len(words)
+    if len(words) > 6 and avg_token_len > 2.5:
         return None
 
     # 2. Bỏ qua câu văn có dấu chấm kết thúc câu hoặc dấu phẩy liệt kê
