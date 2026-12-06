@@ -53,7 +53,10 @@ main
 
 ## Giai đoạn 3 - Lưu lịch sử SQLite & Giao diện Streamlit
 
-- [ ] **Task 3.1 - Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`)**
+- [x] **Task 3.1 - Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`)**
+  - Cấu hình `.gitignore` loại trừ `*.db`, `*.sqlite`, `*.sqlite3` và thư mục `data/`.
+  - Tạo `core/database.py` với bảng `analysis_history` và các hàm `init_db`, `save_analysis`, `list_analyses`, `get_analysis_by_id`, `delete_analysis`, `clear_analyses` (tự động đóng kết nối, không tạo file DB rác khi chưa có dữ liệu).
+  - Tạo `tests/test_database.py` kiểm thử đủ cả 2 nhánh IT vs trái ngành trên `tmp_path` (`flake8` 0 lỗi, `pytest` 2/2 passed).
 - [ ] **Task 3.2 - Xây dựng Dashboard Streamlit (`app.py`) hiển thị thang CNTT và hiệu chỉnh trái ngành**
 - [ ] **Task 3.3 - Kiểm thử E2E (Offline + Live Gemini)**
 

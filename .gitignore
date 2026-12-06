@@ -16,3 +16,9 @@ tests/sample*
 tests/**/sample*
 tests/CV Test/
 tests/output/
+
+# Cơ sở dữ liệu runtime cục bộ
+*.db
+*.sqlite
+*.sqlite3
+data/

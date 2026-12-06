@@ -153,3 +153,25 @@
 
 ### Lưu ý quan trọng ghi nhận khi chạy thử nghiệm Giai đoạn 2
 - Trong chế độ Offline của `CV_backend_1.pdf`, hàm tách dòng theo `\n` ở `_extract_candidate_lines` đôi khi tách 1 câu mô tả PDF dài xuống dòng thành 2 mảnh (chế độ Gemini Online không bị do đọc toàn khối Structured Markdown). Có thể ghép dòng gãy câu ở bước tinh chỉnh sau nếu cần nâng chất lượng fallback offline.
+
+
+---
+
+## 5. Giai đoạn 3 - Lưu lịch sử SQLite & Giao diện Web Streamlit
+
+| Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
+| :---: | :--- | :--- | :--- |
+| **3.1** | Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`) và Unit Tests | Hoàn thành | `flake8` 0 lỗi; `pytest tests/test_database.py -v` đạt **2 passed** |
+| **3.2** | Xây dựng Dashboard Web Streamlit (`app.py`) | Chưa làm | - |
+| **3.3** | Kiểm thử E2E (Offline + UI AppTest + Live tùy chọn) và chốt Giai đoạn 3 | Chưa làm | - |
+
+### Task 3.1 - Xây dựng tầng lưu lịch sử phân tích SQLite (`core/database.py`)
+- **Công việc đã thực hiện:**
+  1. Cập nhật `.gitignore` bỏ qua tệp cơ sở dữ liệu runtime (`*.db`, `*.sqlite`, `*.sqlite3`, `data/`).
+  2. Xây dựng `core/database.py` (chỉ dùng thư viện chuẩn `sqlite3`, `json`, `datetime`, `pathlib`, `dataclasses`):
+     - Thiết kế dataclass `AnalysisRecord` và bảng `analysis_history` lưu đủ metadata thang CNTT (`detected_domain`, `is_cross_domain`, `total_score`, `foundation_score`, `it_readiness_score`, `match_level`, `used_experience_fallback`, `has_jd`, `advice_mode`) cùng nội dung JSON Resume, Structured Markdown và kết quả tư vấn AI (`advice_data`).
+     - Viết đầy đủ các hàm `init_db()`, `save_analysis()`, `list_analyses()`, `get_analysis_by_id()`, `delete_analysis()`, `clear_analyses()`; đóng kết nối an toàn và không tạo tệp `.db` khi chưa có bản ghi nào.
+  3. Tạo `tests/test_database.py` kiểm thử lưu/đọc/xóa cho cả CV ngành CNTT (`CVAdviceResult`) và CV trái ngành (`CareerTransitionAdviceResult`) trên `tmp_path`.
+- **Kiểm chứng Task 3.1:**
+  - `flake8` trên `core/database.py` và `tests/test_database.py`: đạt **0 lỗi**.
+  - `pytest tests/test_database.py -v`: đạt **2 passed**.
