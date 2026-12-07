@@ -51,7 +51,10 @@ main
 
 ## Giai đoạn 3 - Nâng cấp SQLite Cache/History & Giao diện Web Streamlit
 
-- [ ] **Task 3.1 - Cập nhật `core/database.py` (Lịch sử CV-JD + Cache LLM theo hash) & `tests/test_database.py`**
+- [x] **Task 3.1 - Cập nhật `core/database.py` (Lịch sử CV-JD + Cache LLM theo hash) & `tests/test_database.py`**
+  - Thiết kế lại `core/database.py` (`data/career_assistant.db`) với 2 bảng `cv_jd_analyses` (5 điểm thành phần ATS, Parse Report, Coaching, JSON/Markdown) và `llm_cache` (cache theo SHA-256).
+  - Đảm bảo mọi hàm đọc (`list_analyses`, `get_analysis_by_id`, `get_cached_payload`) không tự tạo tệp DB khi chưa tồn tại.
+  - Viết mới `tests/test_database.py` kiểm thử CRUD + cache hit/miss trên `tmp_path` (`flake8` 0 lỗi, `pytest` 3/3 passed).
 - [ ] **Task 3.2 - Xây lại Web Dashboard Streamlit (`app.py`)**
 - [ ] **Task 3.3 - Viết E2E test (`tests/test_e2e_app.py`), chạy kiểm chứng toàn bộ (`flake8`, `pytest`, Live Gemini Smoke Test) và dừng để đánh giá**
 

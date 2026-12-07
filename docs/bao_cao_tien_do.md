@@ -301,3 +301,22 @@
 - **Kiểm chứng Task 2.3 & Giai đoạn 2 (v2):**
   - `flake8` trên toàn bộ mã nguồn Giai đoạn 1-2: **0 lỗi**.
   - `.\venv\Scripts\python.exe -m pytest tests/test_intake.py tests/test_parsers.py tests/test_ats_scorer.py tests/test_llm_advisor.py -v`: **18 passed**.
+
+---
+
+## 8. Giai đoạn 3 (v2) - SQLite History/Cache & Giao diện Web Streamlit
+
+| Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
+| :---: | :--- | :--- | :--- |
+| **3.1** | Nâng cấp `core/database.py` (Lịch sử CV-JD + `llm_cache`) & `tests/test_database.py` | Hoàn thành | `flake8` 0 lỗi; `pytest tests/test_database.py -v` đạt **3 passed** |
+| **3.2** | Xây lại Web Dashboard Streamlit (`app.py`) | Đang chờ | - |
+| **3.3** | Viết E2E test (`tests/test_e2e_app.py`), kiểm chứng toàn diện & Live Gemini Smoke Test | Đang chờ | - |
+
+### Task 3.1 (v2) - Nâng cấp `core/database.py` và `tests/test_database.py`
+- **Công việc đã thực hiện:**
+  1. Cập nhật `core/database.py` sử dụng tệp mặc định `data/career_assistant.db` với 2 bảng `cv_jd_analyses` (lưu đủ 5 điểm thành phần ATS, `writing_score`, `parse_report`, `coaching`, `parsed_resume`, `jd_requirements`, `markdown_resume`) và `llm_cache` (lưu kết quả parse CV/JD theo mã SHA-256).
+  2. Bảo toàn quy tắc mọi thao tác đọc/xóa trên DB chưa tồn tại đều trả về rỗng/False mà không tự sinh tệp rác.
+  3. Viết mới `tests/test_database.py` (3 test: DB missing guard, `llm_cache` roundtrip, CRUD `cv_jd_analyses`).
+- **Kiểm chứng Task 3.1:**
+  - `flake8` trên `core/database.py`, `tests/test_database.py`: **0 lỗi**.
+  - `.\venv\Scripts\python.exe -m pytest tests/test_database.py -v`: **3 passed**.
