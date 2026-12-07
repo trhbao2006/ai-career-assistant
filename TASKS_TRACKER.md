@@ -27,7 +27,10 @@ main
 - [x] **Task 1.2 - Xây `core/schemas.py` và nâng cấp `core/intake.py` (PDF/DOCX sang Markdown + ATS Parse Check)**
   - Tạo `core/schemas.py` chứa toàn bộ Pydantic v2 models (`ParsedResume`, `JobRequirements`, `ATSParseReport`, `ATSScoreResult`, `CVCoachingResult`), không dùng `Dict[...]` để tương thích 100% Gemini Structured Output.
   - Nâng cấp `core/intake.py` đọc cả PDF (`pymupdf`) và DOCX (`python-docx`) sang Markdown sạch (giữ heading, bullet, bảng, xử lý 2 cột), kèm 5 tiêu chí `ATSParseReport`.
-- [ ] **Task 1.3 - Xây `core/llm_client.py` và `core/parsers.py` kèm unit test Giai đoạn 1**
+- [x] **Task 1.3 - Xây `core/llm_client.py` và `core/parsers.py` kèm unit test Giai đoạn 1**
+  - Tạo `core/llm_client.py` bắt buộc `GEMINI_API_KEY` (qua env/`.env`/UI), hỗ trợ fallback model (`gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-2.5-flash`) và lọc chuỗi chống prompt injection.
+  - Tạo `core/parsers.py` dùng Gemini bóc tách CV Markdown -> `ParsedResume` và JD -> `JobRequirements` kèm cơ chế khóa băm SHA-256 phục vụ cache SQLite.
+  - Viết mới `tests/test_intake.py` và `tests/test_parsers.py`; chạy `flake8` (0 lỗi) và `pytest` (10/10 passed).
 
 ---
 

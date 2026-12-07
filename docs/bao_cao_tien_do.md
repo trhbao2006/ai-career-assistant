@@ -233,7 +233,7 @@
 | :---: | :--- | :--- | :--- |
 | **1.1** | Dọn kiến trúc cũ, bỏ `config/` + `models/` và tối gọn `requirements.txt` | Hoàn thành | Đã gỡ toàn bộ module/test cũ, cài `python-dotenv`, kiểm tra import 6 thư viện lõi OK |
 | **1.2** | Xây `core/schemas.py` và nâng cấp `core/intake.py` (PDF/DOCX -> Markdown + ATS Parse Check) | Hoàn thành | `flake8` 0 lỗi; `GenerateContentConfig` hợp lệ cho 3 schema Gemini; đọc `CV_backend_1.pdf` sang Markdown sạch + `ATSParseReport` |
-| **1.3** | Xây `core/llm_client.py` và `core/parsers.py` kèm unit test Giai đoạn 1 | Đang chờ | - |
+| **1.3** | Xây `core/llm_client.py` và `core/parsers.py` kèm unit test Giai đoạn 1 | Hoàn thành | `flake8` 0 lỗi; `pytest tests/test_intake.py tests/test_parsers.py -v` đạt **10 passed** |
 
 ### Task 1.1 (v2) - Dọn dẹp kiến trúc cũ và tối gọn `requirements.txt`
 - **Công việc đã thực hiện:**
@@ -254,3 +254,16 @@
   - `flake8` trên `core/schemas.py`, `core/intake.py`: **0 lỗi**.
   - Kiểm tra `types.GenerateContentConfig(response_mime_type='application/json', response_schema=...)` hợp lệ cho cả 3 schema Gemini (`ParsedResume`, `JobRequirements`, `CVCoachingResult`).
   - Đọc thử `tests/CV Test/CV_backend_1.pdf`: `is_valid=True`, `page_count=2`, `has_two_columns=True`, tách chuẩn `# Tran Van A`, `## THÔNG TIN CÁ NHÂN`, `## KỸ NĂNG`.
+
+### Task 1.3 (v2) - Xây `core/llm_client.py`, `core/parsers.py` và kiểm thử Giai đoạn 1
+- **Công việc đã thực hiện:**
+  1. Xây dựng `core/llm_client.py`:
+     - Bắt buộc cấu hình `GEMINI_API_KEY` (đọc từ tham số, biến môi trường hoặc `.env` qua `python-dotenv`), ném `MissingAPIKeyError` khi thiếu khóa.
+     - Hỗ trợ `sanitize_prompt_text()` chống prompt injection và gọi `google-genai` Structured Output (`response_mime_type="application/json"`) kèm chuỗi model dự phòng (`gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-2.5-flash`).
+  2. Xây dựng `core/parsers.py`:
+     - Triển khai `parse_resume_markdown()` và `extract_jd_requirements()` hỗ trợ đối chiếu cache qua mã băm SHA-256 (`compute_text_hash()`).
+     - Ép JD phải có nội dung tối thiểu 20 ký tự; trích sẵn `skill_aliases` để hỗ trợ từ viết tắt và song ngữ Việt-Anh ở tầng chấm điểm.
+  3. Viết bộ unit test Giai đoạn 1 tại `tests/test_intake.py` (4 test: làm sạch chuỗi, đọc PDF thật, đọc DOCX có bảng + bullet, guardrail PDF scan/rỗng) và `tests/test_parsers.py` (6 test: thiếu API key, sanitize prompt, parser + cache hit, JD rỗng, hash, tương thích `types.GenerateContentConfig`).
+- **Kiểm chứng Task 1.3 & Giai đoạn 1 (v2):**
+  - `flake8` trên 6 tệp Giai đoạn 1: **0 lỗi**.
+  - `.\venv\Scripts\python.exe -m pytest tests/test_intake.py tests/test_parsers.py -v`: **10 passed**.
