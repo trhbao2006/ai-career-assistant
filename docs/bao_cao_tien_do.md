@@ -267,3 +267,21 @@
 - **Kiểm chứng Task 1.3 & Giai đoạn 1 (v2):**
   - `flake8` trên 6 tệp Giai đoạn 1: **0 lỗi**.
   - `.\venv\Scripts\python.exe -m pytest tests/test_intake.py tests/test_parsers.py -v`: **10 passed**.
+
+---
+
+## 7. Giai đoạn 2 (v2) - Engine Chấm điểm ATS & Tầng AI Đánh giá
+
+| Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
+| :---: | :--- | :--- | :--- |
+| **2.1** | Viết lại `core/ats_scorer.py` theo 5 trụ cột chuẩn Resume Matcher & Writing Quality | Hoàn thành | `flake8` 0 lỗi; đủ 5 trụ cột + tái phân bổ trọng số + `evaluate_writing_quality` |
+| **2.2** | Viết lại `core/llm_advisor.py` (AI Đánh giá & Gợi ý cải thiện Google XYZ) | Đang chờ | - |
+| **2.3** | Viết bộ Unit Test Giai đoạn 2 (`test_ats_scorer.py`, `test_llm_advisor.py`) | Đang chờ | - |
+
+### Task 2.1 (v2) - Viết lại `core/ats_scorer.py`
+- **Công việc đã thực hiện:**
+  1. Triển khai bộ chấm điểm tất định 5 thành phần chuẩn Resume Matcher (`keyword_match 40%`, `skills_coverage 20%`, `title_match 15%`, `section_completeness 15%`, `date_consistency 10%`), tự động chia lại trọng số khi có thành phần trả về `None`.
+  2. Hỗ trợ tra cứu `skill_aliases` 2 chiều từ JD (viết tắt và thuật ngữ Việt-Anh), so khớp nguyên từ tôn trọng ranh giới từ (`C++`, `.NET`, không khớp nhầm `Java` trong `JavaScript`), nhận diện 5 định dạng ngày tháng Việt/Anh.
+  3. Giữ cơ chế chống Keyword Stuffing (`unverified_skills`), phát hiện kỹ năng thực chứng bị quên ghi ở mục Skills (`unlisted_evidence_skills`) và đánh giá hành văn từng bullet qua `evaluate_writing_quality()`.
+- **Kiểm chứng Task 2.1:**
+  - `flake8` trên `core/ats_scorer.py`: **0 lỗi**.

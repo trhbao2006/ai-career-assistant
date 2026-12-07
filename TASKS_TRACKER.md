@@ -36,7 +36,9 @@ main
 
 ## Giai đoạn 2 - Engine Chấm điểm ATS (kiểu Resume Matcher) & AI Đánh giá
 
-- [ ] **Task 2.1 - Viết lại `core/ats_scorer.py` (5 thành phần chuẩn Resume Matcher + đồng nghĩa Việt/Anh + chống Keyword Stuffing + Writing Quality)**
+- [x] **Task 2.1 - Viết lại `core/ats_scorer.py` (5 thành phần chuẩn Resume Matcher + đồng nghĩa Việt/Anh + chống Keyword Stuffing + Writing Quality)**
+  - Tính điểm 5 trụ cột chuẩn Resume Matcher (`keyword_match 40%`, `skills_coverage 20%`, `title_match 15%`, `section_completeness 15%`, `date_consistency 10%`) với tự động phân bổ lại trọng số nếu mục nào không áp dụng được.
+  - Hỗ trợ `skill_aliases` 2 chiều Việt-Anh, kiểm tra ranh giới từ kỹ thuật (`C++`, `.NET`, `Java` vs `JavaScript`), 5 mẫu ngày tháng Việt/Anh, cảnh báo Keyword Stuffing (`unverified_skills`), kỹ năng quên liệt kê (`unlisted_evidence_skills`) và đánh giá hành văn (`evaluate_writing_quality`).
 - [ ] **Task 2.2 - Viết lại `core/llm_advisor.py` (AI Đánh giá & Gợi ý cải thiện Google XYZ, không bịa kinh nghiệm/số liệu)**
 - [ ] **Task 2.3 - Viết bộ Unit Test Giai đoạn 2 (`tests/test_ats_scorer.py`, `tests/test_llm_advisor.py`)**
 
