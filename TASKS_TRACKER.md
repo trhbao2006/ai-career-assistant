@@ -42,7 +42,10 @@ main
 - [x] **Task 2.2 - Viết lại `core/llm_advisor.py` (AI Đánh giá & Gợi ý cải thiện Google XYZ, không bịa kinh nghiệm/số liệu)**
   - Viết lại `core/llm_advisor.py` chỉ còn 1 luồng thống nhất (`generate_cv_coaching`, `format_coaching_markdown`), bỏ hoàn toàn nhánh IT-lite và offline fallback.
   - Ép AI cố vấn giải thích đúng bộ điểm ATS tất định, gợi ý viết lại câu yếu theo Google XYZ dùng `[điền số liệu]` khi thiếu số liệu, và xuất báo cáo Markdown sạch.
-- [ ] **Task 2.3 - Viết bộ Unit Test Giai đoạn 2 (`tests/test_ats_scorer.py`, `tests/test_llm_advisor.py`)**
+- [x] **Task 2.3 - Viết bộ Unit Test Giai đoạn 2 (`tests/test_ats_scorer.py`, `tests/test_llm_advisor.py`)**
+  - Viết 7 bài kiểm thử `tests/test_ats_scorer.py` (boundary + alias Việt/Anh, strong match 100đ, chống Keyword Stuffing & kỹ năng quên ghi, tái phân bổ trọng số khi thiếu title/date, ngày tháng Việt/Anh, title partial match, hành văn).
+  - Viết `tests/test_llm_advisor.py` kiểm thử truyền ngữ cảnh ATS, quy tắc `[điền số liệu]`, và xuất báo cáo Markdown sạch.
+  - Chạy `flake8` (0 lỗi) và `pytest` Giai đoạn 1-2: **18 passed**.
 
 ---
 

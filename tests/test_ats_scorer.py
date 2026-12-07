@@ -1,133 +1,182 @@
-from core.ats_scorer import evaluate_cv_ats
-from core.domain_classifier import DomainClassifier
-from core.intake import extract_cv
-from core.section_parser import parse_cv_sections
-from core.skills_extractor import analyze_cv_for_it_scale
-from tests.test_utils import get_test_cvs, render_table, truncate_text
+"""Kiểm thử bộ chấm điểm ATS 5 thành phần kiểu Resume Matcher và kiểm tra hành văn."""
 
-# JD mẫu CNTT để kiểm thử đối chiếu trực tiếp trên thang chuẩn CNTT
-SAMPLE_JD = """
-Tuyển dụng Software Developer / IT Engineer Fresher - Junior:
-- Thành thạo Python (FastAPI/Django) hoặc Java (Spring Boot) hoặc JavaScript/TypeScript.
-- Có kinh nghiệm làm việc với cơ sở dữ liệu (PostgreSQL / MySQL / Redis) và RESTful API.
-- Nắm vững OOP, Unit Testing, Git, Docker và quy trình CI/CD.
-"""
+from core.ats_scorer import (
+    evaluate_ats,
+    evaluate_writing_quality,
+    score_date_consistency,
+    score_title_match,
+    term_in_text,
+)
+from core.schemas import (
+    EducationItem,
+    ExperienceItem,
+    JobRequirements,
+    ParsedResume,
+    PersonalInfo,
+    ProjectItem,
+    SkillAlias,
+)
 
 
-def test_stage4_samples():
-    cv_files = get_test_cvs()
-    if not cv_files:
-        print("Khong tim thay file PDF nao!")
-        return
-
-    classifier = DomainClassifier()
-
-    # Bảng 1: Chi tiết 4 trụ cột điểm ATS trên thang chuẩn CNTT
-    headers_breakdown = [
-        "STT",
-        "Tên File CV",
-        "Cấu trúc (/20)",
-        "Kỹ năng (/40)",
-        "Impact (/25)",
-        "Trình bày (/15)",
-        "TỔNG ĐIỂM",
-        "Xếp loại",
-    ]
-    alignments_breakdown = ["center", "left", "center", "center", "center", "center", "right", "center"]
-    rows_breakdown = []
-
-    # Bảng 2: So sánh thang chuẩn CNTT mặc định vs Custom IT JD
-    headers_compare = [
-        "STT",
-        "Tên File CV",
-        "Ngành",
-        "Nền tảng (/45)",
-        "Sẵn sàng IT (/55)",
-        "Thang CNTT",
-        "Custom JD",
-        "Missing Skills",
-    ]
-    alignments_compare = ["center", "left", "center", "center", "center", "center", "center", "left"]
-    rows_compare = []
-
-    total_it_score = 0.0
-    valid_count = 0
-
-    for idx, pdf_path in enumerate(cv_files, 1):
-        intake_res = extract_cv(pdf_path)
-        if not intake_res.is_valid:
-            continue
-
-        valid_count += 1
-        sections = parse_cv_sections(intake_res.clean_text)
-        detected = classifier.predict(intake_res.clean_text).domain
-        skills = analyze_cv_for_it_scale(sections, detected_domain=detected)
-
-        res_it = evaluate_cv_ats(
-            sections=sections,
-            all_found_skills=skills.all_found_skills,
-            explicit_skills=skills.explicit_skills,
-            implicit_skills=skills.implicit_skills,
-            domain="it",
-            detected_domain=detected,
-            origin_domain_skills=skills.origin_domain_skills,
-        )
-        total_it_score += res_it.total_score
-        b = res_it.breakdown
-
-        rows_breakdown.append([
-            str(idx),
-            truncate_text(pdf_path.name, 32),
-            f"{b['section_completeness']:.1f}",
-            f"{b['skill_coverage']:.1f}",
-            f"{b['impact_and_metrics']:.1f}",
-            f"{b['presentation_and_links']:.1f}",
-            f"{res_it.total_score:.1f} d",
-            res_it.match_level,
-        ])
-
-        res_jd = evaluate_cv_ats(
-            sections=sections,
-            all_found_skills=skills.all_found_skills,
-            explicit_skills=skills.explicit_skills,
-            implicit_skills=skills.implicit_skills,
-            jd_text=SAMPLE_JD,
-            domain="it",
-            detected_domain=detected,
-            origin_domain_skills=skills.origin_domain_skills,
-        )
-
-        missing_flat = [s for lst in res_it.missing_skills.values() for s in lst]
-        missing_preview = truncate_text(", ".join(missing_flat), 38) if missing_flat else "(Đạt kỳ vọng)"
-
-        rows_compare.append([
-            str(idx),
-            truncate_text(pdf_path.name, 28),
-            res_it.detected_domain.upper(),
-            f"{res_it.foundation_score:.1f}",
-            f"{res_it.it_readiness_score:.1f}",
-            f"{res_it.total_score:.1f}",
-            f"{res_jd.total_score:.1f}",
-            missing_preview,
-        ])
-
-    render_table(
-        headers=headers_breakdown,
-        rows=rows_breakdown,
-        title="KẾT QUẢ KIỂM THỬ CHẶNG 4: BẢNG ĐIỂM ATS 4 TRỤ CỘT (THANG CHUẨN CNTT)",
-        alignments=alignments_breakdown,
+def _sample_jd() -> JobRequirements:
+    return JobRequirements(
+        role="Data Analyst",
+        company="FinTech Vietnam",
+        required_skills=["SQL", "Power BI", "Data Analysis"],
+        preferred_skills=["Python"],
+        keywords=["SQL", "Power BI", "Data Analysis", "PostgreSQL", "Dashboard", "KPI"],
+        skill_aliases=[
+            SkillAlias(canonical="Data Analysis", aliases=["Phân tích dữ liệu"]),
+            SkillAlias(canonical="PostgreSQL", aliases=["Postgres"]),
+        ],
     )
 
-    render_table(
-        headers=headers_compare,
-        rows=rows_compare,
-        title="SO SÁNH THANG CHUẨN CNTT MẶC ĐỊNH vs CUSTOM IT JD",
-        alignments=alignments_compare,
+
+def test_term_in_text_boundary_and_aliases() -> None:
+    aliases = {"data analysis": ["phân tích dữ liệu"], "postgresql": ["postgres"]}
+    assert term_in_text("Java", "Kinh nghiệm lập trình Java Spring Boot") is True
+    assert term_in_text("Java", "Kinh nghiệm JavaScript và TypeScript") is False
+    assert term_in_text("C++", "Lập trình hệ thống C++ và Python") is True
+    assert term_in_text(".NET", "Phát triển backend trên C#/.NET Core") is True
+    assert term_in_text("Data Analysis", "Phân tích dữ liệu bán hàng", aliases) is True
+    assert term_in_text("PostgreSQL", "Truy vấn cơ sở dữ liệu Postgres", aliases) is True
+
+
+def test_evaluate_ats_strong_match_with_aliases() -> None:
+    resume = ParsedResume(
+        personal_info=PersonalInfo(
+            name="Lê Minh Hoàng",
+            headline="Data Analyst",
+            email="hoang@example.com",
+            phone="0901234567",
+        ),
+        summary="Hơn 2 năm kinh nghiệm phân tích dữ liệu và xây dựng báo cáo KPI.",
+        experience=[
+            ExperienceItem(
+                title="Data Analyst",
+                company="ABC Retail",
+                date_range="01/2022 - Hiện tại",
+                bullets=[
+                    "Phân tích dữ liệu bán hàng trên Postgres, tối ưu truy vấn SQL giảm 35% thời gian chạy báo cáo.",
+                    "Thiết kế 12 Dashboard theo dõi KPI kinh doanh trên Power BI cho 50 người dùng.",
+                ],
+            )
+        ],
+        projects=[
+            ProjectItem(
+                name="Customer Churn",
+                role="Analyst",
+                date_range="06/2023 - 12/2023",
+                bullets=["Xây dựng pipeline Python làm sạch 100.000 bản ghi khách hàng."],
+            )
+        ],
+        education=[EducationItem(school="ĐH Kinh tế Quốc dân", degree="MIS", date_range="09/2018 - 06/2022")],
+        skills=["SQL", "Power BI", "Python", "PostgreSQL", "Data Analysis"],
     )
+    res = evaluate_ats(resume, _sample_jd())
+    assert res.overall_score >= 95.0
+    assert res.match_level == "Strong Match"
+    assert res.sub_scores.keyword_match == 100.0
+    assert res.sub_scores.skills_coverage == 100.0
+    assert res.sub_scores.title_match == 100.0
+    assert res.sub_scores.section_completeness == 100.0
+    assert res.sub_scores.date_consistency == 100.0
+    assert res.missing_required_skills == []
+    assert res.unverified_skills == []
 
-    avg_score = round(total_it_score / max(valid_count, 1), 1)
-    print(f"Diem ATS trung binh tren thang CNTT ({valid_count} CV): {avg_score} / 100 diem\n")
+
+def test_keyword_stuffing_and_unlisted_evidence_detection() -> None:
+    resume = ParsedResume(
+        personal_info=PersonalInfo(name="B", headline="Chuyên viên vận hành", email="b@example.com"),
+        summary="Vận hành thương mại điện tử.",
+        experience=[
+            ExperienceItem(
+                title="Operations Executive",
+                company="Shop X",
+                date_range="2021 - 2024",
+                bullets=["Theo dõi 200 đơn hàng mỗi ngày và lập báo cáo Power BI."],
+            )
+        ],
+        education=[EducationItem(school="ĐH A", degree="QTKD", date_range="2017 - 2021")],
+        # Ghi SQL ở mục Skills nhưng không chứng minh trong Experience/Projects; quên ghi Power BI ở Skills
+        skills=["SQL", "Excel"],
+    )
+    res = evaluate_ats(resume, _sample_jd())
+    assert "SQL" in res.unverified_skills
+    assert "Power BI" in res.unlisted_evidence_skills
+    assert "Data Analysis" in res.missing_required_skills
+    assert any("Keyword Stuffing" in tip for tip in res.recommendations)
 
 
-if __name__ == "__main__":
-    test_stage4_samples()
+def test_weight_redistribution_when_title_and_dates_unscorable() -> None:
+    jd = JobRequirements(
+        role="",
+        required_skills=["Excel"],
+        keywords=["Excel", "Báo cáo tài chính"],
+    )
+    resume = ParsedResume(
+        personal_info=PersonalInfo(name="C", email="c@example.com"),
+        summary="Kế toán tổng hợp với Excel và Báo cáo tài chính.",
+        experience=[ExperienceItem(title="Kế toán", company="Cty Y", date_range="Đang làm", bullets=["Lập báo cáo tài chính bằng Excel hàng tháng."])],
+        education=[EducationItem(school="ĐH Tài chính", degree="Kế toán", date_range="")],
+        skills=["Excel"],
+    )
+    res = evaluate_ats(resume, jd)
+    assert res.sub_scores.title_match is None
+    assert res.sub_scores.date_consistency is None
+    # Các thành phần có thể chấm đều đạt 100% -> điểm tổng sau khi phân bổ lại trọng số phải là 100.0
+    assert res.overall_score == 100.0
+
+
+def test_date_consistency_supports_vietnamese_and_english_formats() -> None:
+    mixed_resume = ParsedResume(
+        experience=[
+            ExperienceItem(date_range="Tháng 3/2023 - Hiện tại"),
+            ExperienceItem(date_range="Jan 2021 - Dec 2022"),
+        ],
+        education=[EducationItem(date_range="2017 - 2021")],
+    )
+    score = score_date_consistency(mixed_resume)
+    # 1 vi_month_year + 2 en_month_year + 2 year_only = 5 mốc, dominant = 2 -> 40.0%
+    assert score == 40.0
+
+    consistent_vi = ParsedResume(
+        experience=[
+            ExperienceItem(date_range="01/2023 - Hiện tại"),
+            ExperienceItem(date_range="06/2021 - 12/2022"),
+        ],
+        education=[EducationItem(date_range="09/2017 - 05/2021")],
+    )
+    assert score_date_consistency(consistent_vi) == 100.0
+
+
+def test_title_match_partial_word_overlap() -> None:
+    jd = JobRequirements(role="Senior Marketing Manager")
+    resume = ParsedResume(
+        personal_info=PersonalInfo(headline="Digital Marketing Specialist"),
+        summary="Kinh nghiệm triển khai chiến dịch quảng cáo.",
+    )
+    score = score_title_match(resume, jd, {})
+    assert score is not None and 0.0 < score <= 50.0
+
+
+def test_writing_quality_catches_weak_openers_and_first_person() -> None:
+    resume = ParsedResume(
+        experience=[
+            ExperienceItem(
+                title="Nhân viên kinh doanh",
+                bullets=[
+                    "Chịu trách nhiệm bán hàng và chăm sóc khách hàng.",
+                    "Tôi tham gia viết báo cáo doanh thu tuần " + ("chi tiết " * 38),
+                ],
+            )
+        ]
+    )
+    report = evaluate_writing_quality(resume)
+    issue_types = {i.issue_type for i in report.issues}
+    assert report.total_bullets == 2
+    assert report.quantified_bullets == 0
+    assert "weak_opener" in issue_types
+    assert "first_person" in issue_types
+    assert "too_long" in issue_types
+    assert report.score < 70.0

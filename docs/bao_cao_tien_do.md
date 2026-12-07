@@ -276,7 +276,7 @@
 | :---: | :--- | :--- | :--- |
 | **2.1** | Viết lại `core/ats_scorer.py` theo 5 trụ cột chuẩn Resume Matcher & Writing Quality | Hoàn thành | `flake8` 0 lỗi; đủ 5 trụ cột + tái phân bổ trọng số + `evaluate_writing_quality` |
 | **2.2** | Viết lại `core/llm_advisor.py` (AI Đánh giá & Gợi ý cải thiện Google XYZ) | Hoàn thành | `flake8` 0 lỗi; chỉ còn 1 luồng coaching gắn trực tiếp điểm ATS tất định & cấm bịa số liệu |
-| **2.3** | Viết bộ Unit Test Giai đoạn 2 (`test_ats_scorer.py`, `test_llm_advisor.py`) | Đang chờ | - |
+| **2.3** | Viết bộ Unit Test Giai đoạn 2 (`test_ats_scorer.py`, `test_llm_advisor.py`) | Hoàn thành | `flake8` 0 lỗi; `pytest` 4 tệp Giai đoạn 1-2 đạt **18 passed** |
 
 ### Task 2.1 (v2) - Viết lại `core/ats_scorer.py`
 - **Công việc đã thực hiện:**
@@ -293,3 +293,11 @@
   3. Viết hàm `format_coaching_markdown()` xuất báo cáo đánh giá chuẩn Markdown để người dùng tải về từ Dashboard.
 - **Kiểm chứng Task 2.2:**
   - `flake8` trên `core/llm_advisor.py`: **0 lỗi**.
+
+### Task 2.3 (v2) - Hoàn thiện Unit Test Giai đoạn 2 và chốt tầng Core & AI Coaching
+- **Công việc đã thực hiện:**
+  1. Viết mới `tests/test_ats_scorer.py` gồm 7 bài kiểm thử: đối chiếu ranh giới từ (`Java` vs `JavaScript`, `C++`, `.NET`) + `skill_aliases` song ngữ Việt-Anh, chấm điểm đầy đủ 5 thành phần, phát hiện Keyword Stuffing & kỹ năng quên ghi, tái phân bổ trọng số khi thiếu chức danh/ngày, định dạng ngày Việt/Anh, trùng một phần chức danh và `evaluate_writing_quality()`.
+  2. Viết mới `tests/test_llm_advisor.py` kiểm thử truyền đủ ngữ cảnh ATS/Parse Check, quy tắc `[điền số liệu]` và xuất báo cáo Markdown sạch không chứa ký tự trang trí.
+- **Kiểm chứng Task 2.3 & Giai đoạn 2 (v2):**
+  - `flake8` trên toàn bộ mã nguồn Giai đoạn 1-2: **0 lỗi**.
+  - `.\venv\Scripts\python.exe -m pytest tests/test_intake.py tests/test_parsers.py tests/test_ats_scorer.py tests/test_llm_advisor.py -v`: **18 passed**.
