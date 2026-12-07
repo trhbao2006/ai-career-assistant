@@ -309,7 +309,7 @@
 | Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
 | :---: | :--- | :--- | :--- |
 | **3.1** | Nâng cấp `core/database.py` (Lịch sử CV-JD + `llm_cache`) & `tests/test_database.py` | Hoàn thành | `flake8` 0 lỗi; `pytest tests/test_database.py -v` đạt **3 passed** |
-| **3.2** | Xây lại Web Dashboard Streamlit (`app.py`) | Đang chờ | - |
+| **3.2** | Xây lại Web Dashboard Streamlit (`app.py`) | Hoàn thành | `flake8` 0 lỗi; nạp **19 JD mẫu đa ngành** (5 VI + 14 LinkedIn); `AppTest` render sạch |
 | **3.3** | Viết E2E test (`tests/test_e2e_app.py`), kiểm chứng toàn diện & Live Gemini Smoke Test | Đang chờ | - |
 
 ### Task 3.1 (v2) - Nâng cấp `core/database.py` và `tests/test_database.py`
@@ -320,3 +320,14 @@
 - **Kiểm chứng Task 3.1:**
   - `flake8` trên `core/database.py`, `tests/test_database.py`: **0 lỗi**.
   - `.\venv\Scripts\python.exe -m pytest tests/test_database.py -v`: **3 passed**.
+
+### Task 3.2 (v2) - Xây lại Web Dashboard Streamlit (`app.py`)
+- **Công việc đã thực hiện:**
+  1. Tách riêng tầng xử lý thuần Python (`BUILTIN_SAMPLE_JDS`, `load_sample_jds()`, `run_cv_jd_evaluation()`, `record_to_view_payload()`) để dễ tái sử dụng cho cả Streamlit và kiểm thử E2E.
+  2. Xây dựng giao diện `app.py`:
+     - **Sidebar:** Kiểm tra/nhập `GEMINI_API_KEY` bắt buộc, tải CV PDF hoặc DOCX, chọn nhanh 19 JD mẫu đa ngành (5 mẫu tiếng Việt + 14 mẫu từ `dataset/linkedin_jds/sample_jds_by_domain.json`), ô nhập JD mục tiêu bắt buộc, và lịch sử SQLite (Xem/Xóa).
+     - **Khu vực kết quả chính:** 4 thẻ `st.metric` (Điểm ATS tổng, Xếp loại, Khớp từ khóa JD, Hành văn CV), cảnh báo ATS Parse Check nếu có và 3 Tab: Điểm ATS 5 thành phần + Parse Check + Hành văn; AI Coach & gợi ý viết lại Google XYZ; Xuất báo cáo `.md`/`.json` + xem Markdown/JSON bóc tách.
+- **Kiểm chứng Task 3.2:**
+  - `flake8` trên `app.py`: **0 lỗi**.
+  - Kiểm tra `load_sample_jds()`: nạp thành công **19 JD mẫu**, không chứa ký tự trang trí.
+  - Chạy `AppTest.from_file('app.py')`: render trang khởi đầu thành công (**0 exception**).

@@ -1,6 +1,5 @@
-"""Giao diện Web Dashboard Streamlit cho hệ thống AI Career Assistant."""
+"""Giao diện Web Dashboard Streamlit cho hệ thống AI Career Assistant v2."""
 
-import csv
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -8,593 +7,548 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
-from core.ats_scorer import evaluate_cv_ats
-from core.career_transitions import DEFAULT_LINKEDIN_JDS_PATH, IT_JD_TRACK_PATTERNS
+from core.ats_scorer import evaluate_ats
 from core.database import (
     AnalysisRecord,
     DEFAULT_DB_PATH,
     delete_analysis,
     get_analysis_by_id,
+    get_cached_payload,
     list_analyses,
     save_analysis,
+    set_cached_payload,
 )
-from core.domain_classifier import DomainClassifier
 from core.intake import extract_cv
-from core.llm_advisor import LLMAdvisor
-from core.resume_schema import build_markdown_resume, build_structured_resume
-from core.section_parser import parse_cv_sections
-from core.skills_extractor import analyze_cv_for_it_scale
+from core.llm_advisor import format_coaching_markdown, generate_cv_coaching
+from core.llm_client import GeminiClient, LLMClientError, MissingAPIKeyError, has_configured_api_key
+from core.parsers import MIN_JD_CHARS, extract_jd_requirements, parse_resume_markdown
+from core.schemas import ATSParseReport, ATSScoreResult, CVCoachingResult, JobRequirements, ParsedResume
 
-DOMAIN_LABELS_VI: Dict[str, str] = {
-    "IT": "Công nghệ thông tin (IT)",
-    "ECONOMICS": "Kinh tế / Tài chính / Kinh doanh",
-    "HEALTHCARE": "Y tế / Chăm sóc sức khỏe",
-    "EDUCATION": "Giáo dục / Đào tạo",
-    "ENGINEERING": "Kỹ thuật / Cơ khí / Điện",
-    "DESIGN_MEDIA": "Thiết kế / Truyền thông",
-    "HR_ADMIN": "Nhân sự / Hành chính / CSKH",
-    "OTHER": "Ngành khác",
-}
+SAMPLE_JDS_JSON_PATH = Path("dataset/linkedin_jds/sample_jds_by_domain.json")
 
-TARGET_ROLE_OPTIONS: List[str] = [
-    "Tự động theo dữ liệu",
-    "Business Analyst",
-    "Data Analyst",
-    "QA / QC Tester",
-    "IT Support / Helpdesk",
-    "IT Project / Product Manager",
-    "UI/UX Design",
-]
-
-BUILTIN_SAMPLE_IT_JDS: Dict[str, str] = {
-    "Software Developer (Mẫu)": (
-        "Vị trí: Backend / Software Developer (Fresher - Junior)\n"
-        "- Thành thạo Python (FastAPI/Django) hoặc Java (Spring Boot) hoặc JavaScript/TypeScript.\n"
-        "- Kinh nghiệm làm việc với cơ sở dữ liệu PostgreSQL / MySQL / Redis và thiết kế RESTful API.\n"
-        "- Nắm vững OOP, Unit Testing, Git, Docker và quy trình CI/CD."
+BUILTIN_SAMPLE_JDS: Dict[str, str] = {
+    "CNTT - Backend Developer (Mẫu VI)": (
+        "Vị trí: Backend Developer (Fresher - Junior)\n"
+        "- Thành thạo Python (FastAPI/Django) hoặc Node.js / Java (Spring Boot).\n"
+        "- Kinh nghiệm làm việc với cơ sở dữ liệu PostgreSQL / MySQL, Redis và thiết kế RESTful API.\n"
+        "- Nắm vững Git, Docker, viết Unit Test và tối ưu hiệu năng truy vấn."
     ),
-    "Data Analyst (Mẫu)": (
-        "Vị trí: Data Analyst / BI Analyst (Fresher - Junior)\n"
-        "- Thành thạo SQL truy vấn tổng hợp dữ liệu, Excel nâng cao và trực quan hóa trên Power BI / Tableau.\n"
-        "- Biết Python (Pandas, NumPy) để làm sạch dữ liệu và phân tích chỉ số KPI kinh doanh.\n"
-        "- Có kỹ năng trình bày insights rõ ràng cho các phòng ban."
+    "Dữ liệu - Data / Business Analyst (Mẫu VI)": (
+        "Vị trí: Data Analyst / Business Analyst\n"
+        "- Thành thạo SQL truy vấn tổng hợp dữ liệu, Excel nâng cao và trực quan hóa trên Power BI hoặc Tableau.\n"
+        "- Có khả năng phân tích chỉ số KPI kinh doanh, làm sạch dữ liệu bằng Python là lợi thế.\n"
+        "- Kỹ năng thu thập yêu cầu nghiệp vụ, viết báo cáo insight và giao tiếp với các phòng ban."
     ),
-    "Business Analyst (Mẫu)": (
-        "Vị trí: IT Business Analyst (Fresher - Junior)\n"
-        "- Khả năng thu thập yêu cầu, vẽ quy trình BPMN, viết tài liệu đặc tả SRS và User Stories.\n"
-        "- Thành thạo công cụ Wireframe (Figma), quản lý backlog (Jira/Agile/Scrum) và SQL cơ bản.\n"
-        "- Giao tiếp tốt giữa khách hàng nghiệp vụ và đội kỹ thuật."
+    "Kinh tế - Digital Marketing Executive (Mẫu VI)": (
+        "Vị trí: Digital Marketing Executive\n"
+        "- Lập kế hoạch và triển khai chiến dịch quảng cáo trên Facebook Ads, Google Ads và SEO.\n"
+        "- Theo dõi chỉ số chuyển đổi ROI/ROAS bằng Google Analytics, tối ưu nội dung và ngân sách.\n"
+        "- Phối hợp với đội thiết kế xây dựng landing page và báo cáo hiệu quả hàng tuần."
     ),
-    "QA / QC Tester (Mẫu)": (
-        "Vị trí: QA / QC Software Tester (Fresher - Junior)\n"
-        "- Biết thiết kế Test Plan, Test Case, kiểm thử chức năng, kiểm thử hồi quy và báo cáo lỗi trên Jira.\n"
-        "- Có kinh nghiệm test RESTful API bằng Postman và truy vấn SQL kiểm tra dữ liệu.\n"
-        "- Hiểu quy trình Agile/Scrum; biết Selenium/Playwright hoặc Python là lợi thế."
+    "Tài chính - Kế toán Tổng hợp (Mẫu VI)": (
+        "Vị trí: Kế toán Tổng hợp\n"
+        "- Thực hiện hạch toán chứng từ, kê khai thuế GTGT/TNDN và lập báo cáo tài chính định kỳ.\n"
+        "- Thành thạo phần mềm kế toán MISA, Excel nâng cao và nắm vững chuẩn mực kế toán Việt Nam (VAS).\n"
+        "- Cẩn thận, trung thực, có kinh nghiệm quyết toán thuế và đối chiếu công nợ."
+    ),
+    "Nhân sự - Chuyên viên Tuyển dụng HR (Mẫu VI)": (
+        "Vị trí: Chuyên viên Tuyển dụng (Talent Acquisition / HR)\n"
+        "- Quản lý quy trình tuyển dụng end-to-end: đăng tin, sàng lọc CV, phỏng vấn đánh giá và onboarding.\n"
+        "- Sử dụng thành thạo LinkedIn Recruiter, hệ thống ATS và các kênh tuyển dụng việc làm.\n"
+        "- Kỹ năng giao tiếp, xây dựng thương hiệu tuyển dụng và tổng hợp báo cáo chỉ số tuyển dụng."
     ),
 }
 
 
-def load_sample_it_jds(csv_path: Path = DEFAULT_LINKEDIN_JDS_PATH) -> Dict[str, str]:
-    """Tải danh sách JD CNTT mẫu (kết hợp builtin và trích mẫu từ LinkedIn JDs nếu có)."""
-    samples = dict(BUILTIN_SAMPLE_IT_JDS)
-    target_path = Path(csv_path)
-    if not target_path.exists():
+def _clean_ascii_punct(text: str) -> str:
+    return (text or "").replace("\u2013", "-").replace("\u2014", "-").replace("\u2022", "-").strip()
+
+
+def load_sample_jds(json_path: Path = SAMPLE_JDS_JSON_PATH) -> Dict[str, str]:
+    """Tải danh sách JD mẫu đa ngành (kết hợp mẫu tiếng Việt và trích mẫu LinkedIn JDs)."""
+    samples = dict(BUILTIN_SAMPLE_JDS)
+    path = Path(json_path)
+    if not path.exists():
         return samples
 
-    collected: Dict[str, str] = {}
     try:
-        with target_path.open("r", encoding="utf-8-sig", errors="ignore", newline="") as f:
-            for row in csv.DictReader(f):
-                if (row.get("domain_group") or "").strip().upper() != "IT":
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            for domain_key, items in raw.items():
+                if not isinstance(items, list):
                     continue
-                title = (row.get("title") or "").strip()
-                desc = (row.get("description_clean") or row.get("description") or "").strip()
-                if len(desc.split()) < 40:
-                    continue
-                for track, pattern in IT_JD_TRACK_PATTERNS.items():
-                    if track in collected or not pattern.search(title):
+                for item in items[:2]:
+                    if not isinstance(item, dict):
                         continue
-                    clean_title = title.replace("\u2013", "-").replace("\u2014", "-")[:45].strip()
-                    clean_desc = desc.replace("\u2013", "-").replace("\u2014", "-")[:1200].strip()
-                    collected[track] = f"{clean_title}\n{clean_desc}"
-                    samples[f"{track} - {clean_title} (LinkedIn JD)"] = collected[track]
-                    break
-                if len(collected) >= len(IT_JD_TRACK_PATTERNS):
-                    break
+                    title = _clean_ascii_punct(str(item.get("title") or ""))
+                    desc = _clean_ascii_punct(str(item.get("description") or ""))
+                    if not title or len(desc) < 40:
+                        continue
+                    label = f"{domain_key} - {title[:45]} (LinkedIn)"
+                    samples[label] = f"Position: {title}\n{desc[:1500]}"
     except Exception:
         pass
     return samples
 
 
-def _model_to_dict(obj: Any) -> Optional[Dict[str, Any]]:
-    """Chuyển đổi đối tượng Pydantic hoặc dict sang dict chuẩn."""
-    if obj is None:
-        return None
-    if isinstance(obj, dict):
-        return obj
-    if hasattr(obj, "model_dump"):
-        return obj.model_dump()
-    if hasattr(obj, "dict"):
-        return obj.dict()
-    return None
-
-
-def run_cv_analysis_pipeline(
-    pdf_bytes: bytes,
+def run_cv_jd_evaluation(
+    file_bytes: bytes,
     file_name: str,
-    jd_text: str = "",
-    domain_override: Optional[str] = None,
-    target_role: Optional[str] = None,
-    use_llm: bool = False,
+    jd_text: str,
     api_key: Optional[str] = None,
+    model_name: Optional[str] = None,
     db_path: Optional[Path] = DEFAULT_DB_PATH,
-    classifier: Optional[DomainClassifier] = None,
-    advisor: Optional[LLMAdvisor] = None,
+    llm_client: Optional[Any] = None,
+    use_cache: bool = True,
 ) -> Dict[str, Any]:
-    """Chạy trọn quy trình phân tích CV trên thang CNTT và hiệu chỉnh nhận xét bằng Dataset/AI."""
-    intake = extract_cv(pdf_bytes)
+    """Chạy trọn luồng đánh giá CV (PDF/DOCX) theo JD bắt buộc bằng Markdown + Gemini + ATS."""
+    cleaned_jd = (jd_text or "").strip()
+    if len(cleaned_jd) < MIN_JD_CHARS:
+        return {
+            "ok": False,
+            "error": f"Vui lòng nhập nội dung Job Description (JD) tối thiểu {MIN_JD_CHARS} ký tự để đối chiếu.",
+        }
+
+    intake = extract_cv(file_bytes, file_name=file_name)
     if not intake.is_valid:
-        return {"ok": False, "error": intake.error_message or "Không thể đọc nội dung tệp PDF."}
+        return {"ok": False, "error": intake.error_message or "Không thể đọc nội dung tệp CV."}
 
-    sections = parse_cv_sections(intake.clean_text)
+    try:
+        active_client = llm_client or GeminiClient(api_key=api_key, model_name=model_name)
+    except MissingAPIKeyError as exc:
+        return {"ok": False, "error": str(exc)}
 
-    active_classifier = classifier or DomainClassifier()
-    override_clean = (domain_override or "").strip().upper()
-    if override_clean and override_clean != "AUTO":
-        detected_domain = override_clean
-        confidence = 1.0
-        method = "manual_override"
-    else:
-        pred = active_classifier.predict(intake.clean_text)
-        detected_domain = pred.domain
-        confidence = pred.confidence
-        method = pred.method
+    cache_get = None
+    cache_set = None
+    if use_cache and db_path is not None:
+        cache_get = lambda key: get_cached_payload(key, db_path=db_path)
+        cache_set = lambda key, kind, payload, mdl: set_cached_payload(
+            key, kind, payload, model_used=mdl, db_path=db_path
+        )
 
-    skills_res = analyze_cv_for_it_scale(sections, detected_domain=detected_domain)
-    jd_clean = (jd_text or "").strip() or None
-    target_clean = (target_role or "").strip() or None
-    if target_clean == "Tự động theo dữ liệu":
-        target_clean = None
+    try:
+        parsed_resume = parse_resume_markdown(
+            intake.markdown_text,
+            llm_client=active_client,
+            cache_get=cache_get,
+            cache_set=cache_set,
+        )
+        jd_requirements = extract_jd_requirements(
+            cleaned_jd,
+            llm_client=active_client,
+            cache_get=cache_get,
+            cache_set=cache_set,
+        )
+        ats_result = evaluate_ats(parsed_resume, jd_requirements)
+        coaching = generate_cv_coaching(
+            resume=parsed_resume,
+            jd=jd_requirements,
+            ats_result=ats_result,
+            parse_report=intake.parse_report,
+            llm_client=active_client,
+            jd_text=cleaned_jd,
+        )
+    except (LLMClientError, ValueError) as exc:
+        return {"ok": False, "error": f"Lỗi khi phân tích bằng Gemini AI: {exc}"}
+    except Exception as exc:
+        return {"ok": False, "error": f"Lỗi hệ thống không mong muốn: {exc}"}
 
-    ats_res = evaluate_cv_ats(
-        sections=sections,
-        all_found_skills=skills_res.all_found_skills,
-        explicit_skills=skills_res.explicit_skills,
-        implicit_skills=skills_res.implicit_skills,
-        jd_text=jd_clean,
-        domain="it",
-        detected_domain=detected_domain,
-        origin_domain_skills=skills_res.origin_domain_skills,
+    model_used = str(getattr(active_client, "last_used_model", "") or "")
+    report_markdown = format_coaching_markdown(
+        file_name=file_name,
+        resume=parsed_resume,
+        jd=jd_requirements,
+        ats_result=ats_result,
+        parse_report=intake.parse_report,
+        coaching=coaching,
     )
-
-    json_resume = build_structured_resume(sections, skills_res, ats_res)
-    md_resume = build_markdown_resume(sections, skills_res, ats_res.missing_skills)
-
-    active_advisor = advisor or LLMAdvisor(api_key=api_key)
-    advice_res = active_advisor.advise(
-        sections=sections,
-        ats_score_result=ats_res,
-        all_found_skills=skills_res.all_found_skills,
-        structured_markdown=md_resume,
-        jd_text=jd_clean,
-        target_role=target_clean,
-        use_llm=use_llm,
-    )
-
-    advice_mode = "cross_domain" if ats_res.is_cross_domain else "it"
-    candidate_name = (json_resume.get("basics") or {}).get("name") or Path(file_name).stem
 
     record_id: Optional[int] = None
     if db_path is not None:
         record_id = save_analysis(
             file_name=file_name,
-            candidate_name=candidate_name,
-            ats_result=ats_res,
-            json_resume=json_resume,
-            markdown_resume=md_resume,
-            advice_result=advice_res,
-            has_jd=bool(jd_clean),
+            jd_text=cleaned_jd,
+            markdown_resume=intake.markdown_text,
+            parsed_resume=parsed_resume,
+            jd_requirements=jd_requirements,
+            ats_result=ats_result,
+            parse_report=intake.parse_report,
+            coaching=coaching,
+            model_used=model_used,
             db_path=db_path,
         )
 
+    candidate_name = (parsed_resume.personal_info.name or Path(file_name).stem).strip()
     return {
         "ok": True,
         "record_id": record_id,
         "file_name": file_name,
         "candidate_name": candidate_name,
-        "used_llm": bool(use_llm and active_advisor.is_connected),
-        "prediction_confidence": confidence,
-        "prediction_method": method,
-        "has_jd": bool(jd_clean),
-        "ats_evaluation": json_resume.get("ats_evaluation", {}),
-        "json_resume": json_resume,
-        "markdown_resume": md_resume,
-        "advice_mode": advice_mode,
-        "advice_data": _model_to_dict(advice_res),
+        "target_role": jd_requirements.role or "Chưa rõ vị trí",
+        "target_company": jd_requirements.company or "",
+        "model_used": model_used,
+        "jd_text": cleaned_jd,
+        "markdown_resume": intake.markdown_text,
+        "parsed_resume": parsed_resume.model_dump(),
+        "jd_requirements": jd_requirements.model_dump(),
+        "ats_result": ats_result.model_dump(),
+        "parse_report": intake.parse_report.model_dump(),
+        "coaching": coaching.model_dump(),
+        "report_markdown": report_markdown,
         "created_at": "",
     }
 
 
 def record_to_view_payload(rec: AnalysisRecord) -> Dict[str, Any]:
     """Chuyển bản ghi lịch sử SQLite sang cùng cấu trúc payload hiển thị trên UI."""
-    json_resume = rec.json_resume or {}
-    ats_eval = dict(json_resume.get("ats_evaluation") or {})
-    ats_eval.setdefault("total_score", rec.total_score)
-    ats_eval.setdefault("foundation_score", rec.foundation_score)
-    ats_eval.setdefault("it_readiness_score", rec.it_readiness_score)
-    ats_eval.setdefault("match_level", rec.match_level)
-    ats_eval.setdefault("detected_domain", rec.detected_domain)
-    ats_eval.setdefault("is_cross_domain", rec.is_cross_domain)
-    ats_eval.setdefault("used_experience_fallback", rec.used_experience_fallback)
+    parsed_resume = ParsedResume.model_validate(rec.parsed_resume)
+    jd_requirements = JobRequirements.model_validate(rec.jd_requirements)
+    ats_result = ATSScoreResult.model_validate(rec.ats_result)
+    parse_report = ATSParseReport.model_validate(rec.parse_report)
+    coaching = CVCoachingResult.model_validate(rec.coaching)
+
+    report_md = format_coaching_markdown(
+        file_name=rec.file_name,
+        resume=parsed_resume,
+        jd=jd_requirements,
+        ats_result=ats_result,
+        parse_report=parse_report,
+        coaching=coaching,
+    )
 
     return {
         "ok": True,
         "record_id": rec.id,
         "file_name": rec.file_name,
         "candidate_name": rec.candidate_name or Path(rec.file_name).stem,
-        "used_llm": None,
-        "prediction_confidence": None,
-        "prediction_method": "history_db",
-        "has_jd": rec.has_jd,
-        "ats_evaluation": ats_eval,
-        "json_resume": json_resume,
+        "target_role": rec.target_role or "Chưa rõ vị trí",
+        "target_company": rec.target_company or "",
+        "model_used": rec.model_used,
+        "jd_text": rec.jd_text,
         "markdown_resume": rec.markdown_resume,
-        "advice_mode": rec.advice_mode,
-        "advice_data": rec.advice_data or {},
+        "parsed_resume": rec.parsed_resume,
+        "jd_requirements": rec.jd_requirements,
+        "ats_result": rec.ats_result,
+        "parse_report": rec.parse_report,
+        "coaching": rec.coaching,
+        "report_markdown": report_md,
         "created_at": rec.created_at,
     }
 
 
-@st.cache_resource
-def _get_cached_classifier() -> DomainClassifier:
-    return DomainClassifier()
-
-
-@st.cache_resource
-def _get_cached_advisor() -> LLMAdvisor:
-    return LLMAdvisor()
-
-
 @st.cache_data
 def _get_cached_sample_jds() -> Dict[str, str]:
-    return load_sample_it_jds()
+    return load_sample_jds()
 
 
-def _format_skill_groups(skill_map: Dict[str, List[str]]) -> List[str]:
-    lines: List[str] = []
-    for cat, items in (skill_map or {}).items():
-        if items:
-            lines.append(f"- **{cat}**: {', '.join(items)}")
-    return lines
+def _format_subscore_val(val: Optional[float]) -> float:
+    return float(val) if val is not None else 0.0
 
 
-def _render_ats_and_skills_tab(payload: Dict[str, Any]) -> None:
-    ats_eval = payload.get("ats_evaluation") or {}
-    json_resume = payload.get("json_resume") or {}
-    skills_block = json_resume.get("skills") or {}
-    breakdown = ats_eval.get("breakdown") or {}
+def _render_ats_and_jd_tab(payload: Dict[str, Any]) -> None:
+    ats = payload.get("ats_result") or {}
+    sub = ats.get("sub_scores") or {}
+    parse_report = payload.get("parse_report") or {}
+    writing = ats.get("writing_quality") or {}
 
-    st.subheader("Biểu đồ điểm ATS theo 4 trụ cột (Thang chuẩn CNTT)")
-    chart_df = pd.DataFrame(
-        {
-            "Trụ cột": [
-                "1. Cấu trúc (/20)",
-                "2. Kỹ năng CNTT (/40)",
-                "3. Tác động & Số liệu (/25)",
-                "4. Trình bày & Nhất quán (/15)",
-            ],
-            "Điểm": [
-                float(breakdown.get("section_completeness", 0.0)),
-                float(breakdown.get("skill_coverage", 0.0)),
-                float(breakdown.get("impact_and_metrics", 0.0)),
-                float(breakdown.get("presentation_and_links", 0.0)),
-            ],
-        }
-    )
-    st.bar_chart(chart_df.set_index("Trụ cột")["Điểm"])
+    st.subheader("Biểu đồ điểm ATS theo 5 thành phần (Chuẩn Resume Matcher)")
+    rows: List[Dict[str, Any]] = [
+        {"Thành phần": "1. Khớp từ khóa (40%)", "Điểm": _format_subscore_val(sub.get("keyword_match"))},
+        {"Thành phần": "2. Độ phủ kỹ năng (20%)", "Điểm": _format_subscore_val(sub.get("skills_coverage"))},
+        {"Thành phần": "3. Khớp chức danh (15%)", "Điểm": _format_subscore_val(sub.get("title_match"))},
+        {"Thành phần": "4. Đầy đủ cấu trúc (15%)", "Điểm": _format_subscore_val(sub.get("section_completeness"))},
+        {"Thành phần": "5. Đồng nhất ngày tháng (10%)", "Điểm": _format_subscore_val(sub.get("date_consistency"))},
+    ]
+    chart_df = pd.DataFrame(rows)
+    st.bar_chart(chart_df.set_index("Thành phần")["Điểm"])
+
+    unscored_notes = []
+    if sub.get("title_match") is None:
+        unscored_notes.append("Khớp chức danh (JD chưa ghi rõ chức danh)")
+    if sub.get("date_consistency") is None:
+        unscored_notes.append("Đồng nhất ngày tháng (CV có ít hơn 2 mốc thời gian)")
+    if unscored_notes:
+        st.caption("Mục không đủ dữ liệu để chấm đã được tự phân bổ lại trọng số: " + "; ".join(unscored_notes))
 
     col_left, col_right = st.columns(2)
-
     with col_left:
-        st.markdown("#### Kỹ năng nhận diện được")
-        explicit_lines = _format_skill_groups(skills_block.get("explicit_skills") or {})
-        st.markdown("**Kỹ năng CNTT khai báo (Explicit):**")
-        st.markdown("\n".join(explicit_lines) if explicit_lines else "- Chưa ghi nhận kỹ năng CNTT ở mục Skills.")
-
-        implicit_lines = _format_skill_groups(skills_block.get("implicit_skills") or {})
-        if implicit_lines:
-            st.markdown("**Kỹ năng CNTT ẩn trong Dự án/Kinh nghiệm (Implicit):**")
-            st.markdown("\n".join(implicit_lines))
-
-        transferable = ats_eval.get("transferable_skills") or skills_block.get("transferable_skills") or []
-        if transferable:
-            st.markdown(f"**Kỹ năng chuyển đổi (Transferable Skills):** {', '.join(transferable)}")
-
-        origin_skills = ats_eval.get("origin_domain_skills") or skills_block.get("origin_domain_skills") or {}
-        origin_lines = _format_skill_groups(origin_skills)
-        if origin_lines:
-            st.markdown("**Kỹ năng chuyên môn ngành gốc:**")
-            st.markdown("\n".join(origin_lines))
+        st.markdown("#### Từ khóa & Kỹ năng đã khớp")
+        matched_kw = ats.get("matched_keywords") or []
+        st.markdown(f"**Từ khóa JD đã khớp ({len(matched_kw)}):** {', '.join(matched_kw) or 'Chưa khớp từ khóa nào.'}")
+        matched_req = ats.get("matched_required_skills") or []
+        st.markdown(
+            f"**Kỹ năng bắt buộc đạt ({len(matched_req)}):** {', '.join(matched_req) or 'Chưa ghi nhận.'}"
+        )
+        unlisted = ats.get("unlisted_evidence_skills") or []
+        if unlisted:
+            st.info(f"Kỹ năng có làm trong Kinh nghiệm/Dự án nhưng quên ghi ở mục Skills: {', '.join(unlisted)}")
 
     with col_right:
-        st.markdown("#### Lỗ hổng kỹ năng & Khuyến nghị hệ thống")
-        missing_lines = _format_skill_groups(ats_eval.get("missing_skills") or {})
-        if missing_lines:
-            st.markdown("**Kỹ năng CNTT còn thiếu (Skill Gap):**")
-            st.markdown("\n".join(missing_lines))
+        st.markdown("#### Lỗ hổng kỹ năng & Cảnh báo ATS")
+        missing_req = ats.get("missing_required_skills") or []
+        if missing_req:
+            st.error(f"Kỹ năng bắt buộc còn thiếu ({len(missing_req)}): {', '.join(missing_req)}")
         else:
-            st.success("Đã đáp ứng tốt nhóm kỹ năng cốt lõi theo chuẩn đối chiếu.")
+            st.success("Không thiếu kỹ năng bắt buộc nào được trích từ JD.")
 
-        unlisted = ats_eval.get("unlisted_project_skills") or []
-        if unlisted:
-            st.warning(f"Cần bổ sung vào mục Skills ({len(unlisted)} kỹ năng đang ẩn): {', '.join(unlisted)}")
+        missing_pref = ats.get("missing_preferred_skills") or []
+        if missing_pref:
+            st.markdown(f"**Kỹ năng ưu tiên còn thiếu:** {', '.join(missing_pref)}")
 
-        feedback_list = ats_eval.get("actionable_feedback") or []
-        if feedback_list:
-            st.markdown("**Ghi nhận từ bộ chấm ATS:**")
-            for fb in feedback_list:
-                st.markdown(f"- {fb}")
+        missing_kw = ats.get("missing_keywords") or []
+        if missing_kw:
+            st.markdown(f"**Từ khóa JD còn thiếu:** {', '.join(missing_kw)}")
+
+        unverified = ats.get("unverified_skills") or []
+        if unverified:
+            st.warning(
+                f"Cảnh báo Keyword Stuffing ({len(unverified)} kỹ năng chỉ liệt kê ở Skills nhưng chưa thấy trong Kinh nghiệm/Dự án): "
+                + ", ".join(unverified)
+            )
+
+    recs = ats.get("recommendations") or []
+    if recs:
+        st.markdown("#### Khuyến nghị kỹ thuật từ bộ chấm ATS")
+        for r in recs:
+            st.markdown(f"- {r}")
 
     st.divider()
-    st.markdown("#### Xuất dữ liệu chuẩn hóa")
-    dl_col1, dl_col2 = st.columns(2)
-    stem = Path(payload.get("file_name") or "resume").stem
-    json_str = json.dumps(json_resume, ensure_ascii=False, indent=2)
-    md_str = payload.get("markdown_resume") or ""
-    dl_col1.download_button(
-        label="Tải về JSON Resume (.json)",
-        data=json_str.encode("utf-8"),
-        file_name=f"{stem}_resume.json",
-        mime="application/json",
-        use_container_width=True,
-        key=f"dl_json_{payload.get('record_id')}_{stem}",
-    )
-    dl_col2.download_button(
-        label="Tải về Structured Markdown (.md)",
-        data=md_str.encode("utf-8"),
-        file_name=f"{stem}_resume.md",
-        mime="text/markdown",
-        use_container_width=True,
-        key=f"dl_md_{payload.get('record_id')}_{stem}",
-    )
+    c_parse, c_write = st.columns(2)
+    with c_parse:
+        st.markdown("#### Kiểm tra khả năng đọc tài liệu (ATS Parse Check)")
+        checks = parse_report.get("checks") or []
+        if checks:
+            chk_df = pd.DataFrame(checks).rename(
+                columns={"check_id": "Tiêu chí", "status": "Trạng thái", "message": "Chi tiết"}
+            )
+            st.dataframe(chk_df, use_container_width=True, hide_index=True)
+
+    with c_write:
+        st.markdown("#### Đánh giá chất lượng hành văn")
+        st.caption(
+            f"Số câu mô tả: {writing.get('total_bullets', 0)} | "
+            f"Có số liệu định lượng: {writing.get('quantified_bullets', 0)} | "
+            f"Điểm hành văn: {float(writing.get('score', 0.0)):.1f}/100"
+        )
+        issues = writing.get("issues") or []
+        if issues:
+            for iss in issues[:6]:
+                st.markdown(
+                    f"- **[{iss.get('location', '')} - {iss.get('issue_type', '')}]** "
+                    f"{iss.get('excerpt', '')} -> *{iss.get('suggestion', '')}*"
+                )
+        else:
+            st.success("Không phát hiện lỗi mở đầu thụ động hay ngôi thứ nhất trong các câu mô tả.")
 
 
-def _render_it_advice_tab(advice: Dict[str, Any]) -> None:
-    st.subheader("Nhận xét chuyên sâu cho CV ngành CNTT")
-    st.write(advice.get("verdict_summary") or "")
-    if advice.get("jd_benchmark_summary"):
-        st.info(advice["jd_benchmark_summary"])
+def _render_coaching_tab(payload: Dict[str, Any]) -> None:
+    coaching = payload.get("coaching") or {}
 
-    reasoning = advice.get("score_reasoning") or {}
+    st.subheader("Đánh giá & Gợi ý cải thiện từ AI Cố vấn")
+    if coaching.get("verdict_summary"):
+        st.info(coaching["verdict_summary"])
+    if coaching.get("score_explanation"):
+        st.write(coaching["score_explanation"])
+
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown("#### Điểm mạnh nổi bật")
-        for item in reasoning.get("strengths") or []:
-            st.markdown(f"- {item}")
+        st.markdown("#### Điểm mạnh thực tế")
+        for s in coaching.get("strengths") or []:
+            st.markdown(f"- {s}")
     with c2:
-        st.markdown("#### Điểm cần khắc phục")
-        for item in reasoning.get("weaknesses") or []:
-            st.markdown(f"- {item}")
+        st.markdown("#### Điểm yếu & Khoảng trống cần bù")
+        for w in coaching.get("weaknesses") or []:
+            st.markdown(f"- {w}")
 
-    if reasoning.get("detailed_explanation"):
-        st.markdown("**Lý giải chi tiết mức điểm:**")
-        st.write(reasoning["detailed_explanation"])
-
-    recs = advice.get("short_recommendations") or []
-    if recs:
-        st.markdown("#### Đề xuất hành động ưu tiên")
-        rec_df = pd.DataFrame(recs).rename(
-            columns={"category": "Nhóm", "action": "Hành động cụ thể", "priority": "Ưu tiên"}
+    actions = coaching.get("priority_actions") or []
+    if actions:
+        st.markdown("#### Bảng hành động ưu tiên")
+        act_df = pd.DataFrame(actions).rename(
+            columns={"category": "Nhóm", "priority": "Ưu tiên", "action": "Hành động cụ thể"}
         )
-        st.dataframe(rec_df, use_container_width=True, hide_index=True)
+        st.dataframe(act_df, use_container_width=True, hide_index=True)
 
-    bullets = advice.get("rewritten_bullets") or []
-    if bullets:
-        st.markdown("#### Viết lại mô tả dự án / kinh nghiệm (Google XYZ)")
-        for idx, b in enumerate(bullets, 1):
-            st.markdown(f"**Mẫu {idx}** - *Gốc:* {b.get('original_description', '')}")
-            st.code(b.get("improved_bullet_point", ""), language=None)
-            hl = b.get("highlighted_skills") or []
-            why = b.get("why_it_is_better") or ""
-            st.caption(f"Từ khóa: {', '.join(hl)} | Lý do: {why}")
-
-
-def _render_cross_domain_advice_tab(advice: Dict[str, Any]) -> None:
-    st.subheader("Hiệu chỉnh nhận xét CV trái ngành (JobHop/ESCO + LinkedIn IT JDs)")
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Độ sẵn sàng chuyển ngành", f"{advice.get('readiness_score', 0.0)} / 100")
-    c2.metric("Phân loại mức sẵn sàng", str(advice.get("readiness_level") or "-"))
-    c3.metric("Vị trí IT-lite ưu tiên #1", str(advice.get("recommended_primary_role") or "-"))
-
-    if advice.get("executive_summary"):
-        st.write(advice["executive_summary"])
-    if advice.get("dataset_evidence_summary"):
-        st.info(advice["dataset_evidence_summary"])
-
-    col_s, col_g = st.columns(2)
-    with col_s:
-        st.markdown("#### Thế mạnh chuyển đổi từ ngành gốc")
-        for item in advice.get("transferable_strengths") or []:
-            st.markdown(f"- {item}")
-    with col_g:
-        st.markdown("#### Kỹ năng cầu nối cần bổ sung")
-        for item in advice.get("skill_gaps_for_transition") or []:
-            st.markdown(f"- {item}")
-
-    roles = advice.get("recommended_it_lite_roles") or []
-    if roles:
-        st.markdown("#### Top vị trí IT-lite phù hợp theo dữ liệu ESCO")
-        for idx, r in enumerate(roles, 1):
+    rewrites = coaching.get("bullet_rewrites") or []
+    if rewrites:
+        st.markdown("#### Gợi ý viết lại mô tả kinh nghiệm / dự án (Google XYZ)")
+        for idx, item in enumerate(rewrites, 1):
             with st.container(border=True):
-                st.markdown(
-                    f"**#{idx} {r.get('role_name', '')}** | Mã ESCO: `{r.get('esco_code', '')}` | "
-                    f"Độ phù hợp: **{r.get('fit_score', 0.0)} / 100**"
-                )
-                st.write(r.get("why_it_fits") or "")
-                st.caption(f"Bằng chứng: {r.get('transition_evidence', '')}")
-                bridging = r.get("bridging_skills_needed") or []
-                if bridging:
-                    st.markdown(f"- Kỹ năng cầu nối: {', '.join(bridging)}")
+                st.markdown(f"**Gợi ý {idx} - {item.get('location', '')}**")
+                st.markdown(f"*Câu gốc:* {item.get('original_bullet', '')}")
+                st.code(item.get("improved_bullet", ""), language=None)
+                kws = ", ".join(item.get("target_keywords") or []) or "-"
+                st.caption(f"Từ khóa mục tiêu: {kws} | Lý do: {item.get('reason', '')}")
 
-    reframed = advice.get("reframed_experiences") or []
-    if reframed:
-        st.markdown("#### Tái cấu trúc kinh nghiệm ngành cũ (Re-framing Google XYZ)")
-        for idx, item in enumerate(reframed, 1):
-            st.markdown(f"**Kinh nghiệm {idx}** - *Gốc:* {item.get('original_experience', '')}")
-            st.code(item.get("reframed_bullet_point", ""), language=None)
-            hl = item.get("highlighted_transferable_skills") or []
-            rel = item.get("relevance_to_target_role") or ""
-            st.caption(f"Kỹ năng làm nổi bật: {', '.join(hl)} | Ý nghĩa: {rel}")
+    notes = coaching.get("interview_focus_notes") or []
+    if notes:
+        st.markdown("#### Chuẩn bị cho vòng phỏng vấn")
+        for n in notes:
+            st.markdown(f"- {n}")
 
-    capstones = advice.get("capstone_projects") or []
-    if capstones:
-        st.markdown("#### Đồ án nghiệp vụ thay thế (Capstone Portfolio)")
-        for cap in capstones:
-            with st.container(border=True):
-                st.markdown(f"**{cap.get('title', '')}** (Mục tiêu: {cap.get('target_role', '')})")
-                st.write(cap.get("domain_leverage") or "")
-                deliverables = cap.get("deliverables") or []
-                if deliverables:
-                    st.markdown("**Sản phẩm đầu ra:** " + "; ".join(deliverables))
-                steps = cap.get("execution_steps") or []
-                if steps:
-                    st.markdown("**Các bước thực hiện:**")
-                    for s_idx, step in enumerate(steps, 1):
-                        st.markdown(f"{s_idx}. {step}")
-                if cap.get("expected_cv_bullet"):
-                    st.markdown("**Dòng mô tả mẫu đưa vào CV:**")
-                    st.code(cap["expected_cv_bullet"], language=None)
 
-    roadmap = advice.get("transition_roadmap") or []
-    if roadmap:
-        st.markdown("#### Lộ trình chuyển đổi 90 ngày")
-        r_cols = st.columns(len(roadmap))
-        for col, phase in zip(r_cols, roadmap):
-            with col:
-                with st.container(border=True):
-                    st.markdown(f"**{phase.get('phase', '')}**")
-                    for goal in phase.get("goals") or []:
-                        st.markdown(f"- {goal}")
-                    tools = phase.get("recommended_tools") or []
-                    if tools:
-                        st.caption(f"Công cụ: {', '.join(tools)}")
+def _render_export_tab(payload: Dict[str, Any]) -> None:
+    st.subheader("Xuất báo cáo & Kiểm tra dữ liệu bóc tách")
+    stem = Path(payload.get("file_name") or "cv").stem
+    rec_key = payload.get("record_id") or "latest"
 
-    quick_actions = advice.get("quick_actions") or []
-    if quick_actions:
-        st.markdown("#### Hành động ưu tiên trong tuần")
-        qa_df = pd.DataFrame(quick_actions).rename(
-            columns={"category": "Nhóm", "action": "Hành động cụ thể", "priority": "Ưu tiên"}
-        )
-        st.dataframe(qa_df, use_container_width=True, hide_index=True)
+    c1, c2 = st.columns(2)
+    c1.download_button(
+        label="Tải báo cáo đánh giá (.md)",
+        data=(payload.get("report_markdown") or "").encode("utf-8"),
+        file_name=f"{stem}_danh_gia_cv.md",
+        mime="text/markdown",
+        use_container_width=True,
+        key=f"dl_report_md_{rec_key}",
+    )
+    export_json = json.dumps(
+        {
+            "file_name": payload.get("file_name"),
+            "candidate_name": payload.get("candidate_name"),
+            "target_role": payload.get("target_role"),
+            "ats_result": payload.get("ats_result"),
+            "coaching": payload.get("coaching"),
+            "parsed_resume": payload.get("parsed_resume"),
+            "jd_requirements": payload.get("jd_requirements"),
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+    c2.download_button(
+        label="Tải kết quả đầy đủ (.json)",
+        data=export_json.encode("utf-8"),
+        file_name=f"{stem}_danh_gia_cv.json",
+        mime="application/json",
+        use_container_width=True,
+        key=f"dl_report_json_{rec_key}",
+    )
+
+    with st.expander("Xem CV đã chuyển sang Markdown"):
+        st.code(payload.get("markdown_resume") or "", language="markdown")
+
+    with st.expander("Xem JSON CV đã bóc tách (ParsedResume)"):
+        st.json(payload.get("parsed_resume") or {})
+
+    with st.expander("Xem JSON yêu cầu JD đã trích xuất (JobRequirements)"):
+        st.json(payload.get("jd_requirements") or {})
 
 
 def _render_result_view(payload: Dict[str, Any]) -> None:
-    ats_eval = payload.get("ats_evaluation") or {}
-    detected = str(ats_eval.get("detected_domain") or "it").upper()
-    domain_text = DOMAIN_LABELS_VI.get(detected, detected)
-    is_cross = bool(ats_eval.get("is_cross_domain", False))
-    used_fallback = bool(ats_eval.get("used_experience_fallback", False))
+    ats = payload.get("ats_result") or {}
+    sub = ats.get("sub_scores") or {}
+    writing = ats.get("writing_quality") or {}
+    parse_report = payload.get("parse_report") or {}
 
-    st.markdown(
-        f"**Hồ sơ:** {payload.get('candidate_name') or '-'} | "
-        f"**Tệp:** `{payload.get('file_name') or '-'}`"
-        + (f" | **Lưu lúc:** {payload['created_at']}" if payload.get("created_at") else "")
-    )
+    meta_parts = [
+        f"**Ứng viên:** {payload.get('candidate_name') or '-'}",
+        f"**Vị trí JD:** {payload.get('target_role') or '-'}",
+        f"**Tệp:** `{payload.get('file_name') or '-'}`",
+    ]
+    if payload.get("model_used"):
+        meta_parts.append(f"**Model:** `{payload['model_used']}`")
+    if payload.get("created_at"):
+        meta_parts.append(f"**Lưu lúc:** {payload['created_at']}")
+    st.markdown(" | ".join(meta_parts))
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Điểm tổng thang CNTT", f"{float(ats_eval.get('total_score', 0.0)):.1f} / 100")
-    m2.metric("Xếp loại thang CNTT", str(ats_eval.get("match_level") or "-"))
-    m3.metric("Nền tảng CV (/45)", f"{float(ats_eval.get('foundation_score', 0.0)):.1f} / 45")
-    m4.metric("Sẵn sàng CNTT (/55)", f"{float(ats_eval.get('it_readiness_score', 0.0)):.1f} / 55")
+    m1.metric("Điểm ATS tổng", f"{float(ats.get('overall_score', 0.0)):.1f} / 100")
+    m2.metric("Xếp loại", str(ats.get("match_level") or "-"))
+    kw_val = sub.get("keyword_match")
+    m3.metric("Khớp từ khóa JD", f"{float(kw_val):.1f}%" if kw_val is not None else "-")
+    m4.metric("Hành văn CV", f"{float(writing.get('score', 0.0)):.1f} / 100")
 
-    if is_cross:
-        st.info(
-            f"Nhận diện CV trái ngành ({domain_text}). Điểm số phản ánh mức độ sẵn sàng trên thang chuẩn CNTT; "
-            "hệ thống đã tự động dùng dữ liệu JobHop/ESCO và LinkedIn IT JDs để hiệu chỉnh nhận xét ở Tab 2."
+    warn_checks = [
+        c for c in (parse_report.get("checks") or [])
+        if c.get("status") in ("warn", "fail")
+    ]
+    if warn_checks:
+        st.warning(
+            "Lưu ý đọc tài liệu ATS: " + "; ".join(c.get("message", "") for c in warn_checks)
         )
-    else:
-        st.success(f"Nhận diện CV đúng nhóm ngành: {domain_text}.")
 
-    if used_fallback:
-        st.info("CV không có mục Dự án (Projects) riêng - đã tự động dùng mục Kinh nghiệm (Experience) để chấm điểm thành tựu.")
-
-    tab1, tab2 = st.tabs(["1. Điểm ATS & Kỹ năng CNTT", "2. Nhận xét & Tối ưu AI"])
+    tab1, tab2, tab3 = st.tabs([
+        "1. Điểm ATS & Đối chiếu JD",
+        "2. Đánh giá & Gợi ý AI Coach",
+        "3. Dữ liệu bóc tách & Xuất báo cáo",
+    ])
     with tab1:
-        _render_ats_and_skills_tab(payload)
+        _render_ats_and_jd_tab(payload)
     with tab2:
-        advice_data = payload.get("advice_data") or {}
-        if payload.get("advice_mode") == "cross_domain":
-            _render_cross_domain_advice_tab(advice_data)
-        else:
-            _render_it_advice_tab(advice_data)
+        _render_coaching_tab(payload)
+    with tab3:
+        _render_export_tab(payload)
 
 
 def main() -> None:
-    st.set_page_config(page_title="AI Career Assistant - Danh gia CV CNTT", layout="wide")
-    st.title("AI Career Assistant - Phân tích & Đánh giá CV trên thang CNTT")
+    st.set_page_config(page_title="AI Career Assistant - Danh gia CV theo JD", layout="wide")
+    st.title("AI Career Assistant - Đánh giá CV theo Job Description")
     st.caption(
-        "Chấm điểm ATS tất định theo thang Công nghệ thông tin kết hợp Router phân loại ngành và Cố vấn AI hiệu chỉnh theo Dataset."
+        "Chuyển CV (PDF/DOCX) sang Markdown, dùng Gemini LLM bóc tách cấu trúc, "
+        "chấm điểm ATS minh bạch theo chuẩn Resume Matcher và đề xuất cải thiện cụ thể."
     )
 
-    classifier = _get_cached_classifier()
-    advisor = _get_cached_advisor()
     sample_jds = _get_cached_sample_jds()
-
     if "active_payload" not in st.session_state:
         st.session_state["active_payload"] = None
+    if "jd_text_input" not in st.session_state:
+        st.session_state["jd_text_input"] = ""
+    if "last_sample_choice" not in st.session_state:
+        st.session_state["last_sample_choice"] = "Tự nhập JD riêng"
 
     with st.sidebar:
-        st.header("Cấu hình phân tích")
-        uploaded_file = st.file_uploader("Tải lên CV định dạng PDF", type=["pdf"])
+        st.header("Cấu hình đánh giá")
 
-        domain_options = ["AUTO"] + list(DOMAIN_LABELS_VI.keys())
-        domain_choice = st.selectbox(
-            "Nhóm ngành CV",
-            options=domain_options,
-            format_func=lambda k: "Tự động (AI Router)" if k == "AUTO" else f"{k} - {DOMAIN_LABELS_VI[k]}",
+        manual_api_key = st.text_input(
+            "GEMINI_API_KEY (tùy chọn nếu đã có .env)",
+            type="password",
+            help="Hệ thống bắt buộc có GEMINI_API_KEY để bóc tách CV/JD và sinh gợi ý cải thiện.",
         )
+        key_ready = has_configured_api_key(manual_api_key)
+        if key_ready:
+            st.success("GEMINI_API_KEY đã sẵn sàng.")
+        else:
+            st.error("Chưa phát hiện GEMINI_API_KEY. Hãy cấu hình tệp .env hoặc nhập khóa ở trên.")
 
-        jd_options = ["Không dùng JD mẫu (Chấm theo chuẩn CNTT)"] + list(sample_jds.keys())
-        selected_jd_key = st.selectbox("Chọn JD CNTT mẫu tham chiếu", options=jd_options)
-        default_jd_text = sample_jds.get(selected_jd_key, "") if selected_jd_key in sample_jds else ""
+        uploaded_file = st.file_uploader("1. Tải lên CV (PDF hoặc DOCX)", type=["pdf", "docx"])
+
+        sample_options = ["Tự nhập JD riêng"] + list(sample_jds.keys())
+        selected_sample = st.selectbox("2. Chọn nhanh JD mẫu đa ngành (tùy chọn)", options=sample_options)
+        if selected_sample != st.session_state["last_sample_choice"]:
+            st.session_state["last_sample_choice"] = selected_sample
+            if selected_sample in sample_jds:
+                st.session_state["jd_text_input"] = sample_jds[selected_sample]
+
         jd_text = st.text_area(
-            "Nội dung JD mục tiêu (tùy chọn)",
-            value=default_jd_text,
-            height=140,
-            placeholder="Dán mô tả công việc (JD) để so khớp trực tiếp...",
+            "3. Nội dung JD mục tiêu (bắt buộc)",
+            key="jd_text_input",
+            height=170,
+            placeholder="Dán mô tả công việc (Job Description) muốn đối chiếu tại đây...",
         )
 
-        target_role = st.selectbox("Vị trí IT-lite ưu tiên (nếu CV trái ngành)", options=TARGET_ROLE_OPTIONS)
-
-        has_api_key = advisor.is_connected
-        use_llm = st.toggle(
-            "Bật Gemini Live API (Chặng 5)",
-            value=False,
-            disabled=not has_api_key,
-            help="Cần GEMINI_API_KEY trong môi trường hoặc tệp .env để gọi trực tuyến.",
+        analyze_clicked = st.button(
+            "Đánh giá CV theo JD",
+            type="primary",
+            use_container_width=True,
+            disabled=not key_ready,
         )
-        if not has_api_key:
-            st.caption("Chưa phát hiện GEMINI_API_KEY - hệ thống chạy chế độ Deterministic Fallback (Offline).")
-
-        analyze_clicked = st.button("Phân tích CV", type="primary", use_container_width=True)
 
         st.divider()
-        st.subheader("Lịch sử phân tích (SQLite)")
+        st.subheader("Lịch sử đánh giá (SQLite)")
         history_items = list_analyses(limit=15, db_path=DEFAULT_DB_PATH)
         if not history_items:
-            st.caption("Chưa có phiên phân tích nào được lưu.")
+            st.caption("Chưa có phiên đánh giá nào được lưu.")
         else:
             for item in history_items:
                 rec_id = item["id"]
-                label = f"#{rec_id} {item['file_name']} ({item['total_score']:.0f}d - {item['detected_domain']})"
-                h_col1, h_col2, h_col3 = st.columns([5, 2, 2])
-                h_col1.caption(label)
-                if h_col2.button("Xem", key=f"view_hist_{rec_id}"):
+                role_txt = item["target_role"] or "JD"
+                label = f"#{rec_id} {item['file_name']} - {role_txt[:18]} ({item['overall_score']:.0f}d)"
+                c_lbl, c_view, c_del = st.columns([5, 2, 2])
+                c_lbl.caption(label)
+                if c_view.button("Xem", key=f"view_hist_{rec_id}"):
                     rec = get_analysis_by_id(rec_id, db_path=DEFAULT_DB_PATH)
                     if rec is not None:
                         st.session_state["active_payload"] = record_to_view_payload(rec)
-                if h_col3.button("Xóa", key=f"del_hist_{rec_id}"):
+                        st.rerun()
+                if c_del.button("Xóa", key=f"del_hist_{rec_id}"):
                     delete_analysis(rec_id, db_path=DEFAULT_DB_PATH)
                     active = st.session_state.get("active_payload")
                     if active and active.get("record_id") == rec_id:
@@ -603,37 +557,36 @@ def main() -> None:
 
     if analyze_clicked:
         if uploaded_file is None:
-            st.warning("Vui lòng tải lên một tệp CV định dạng PDF trước khi bấm Phân tích CV.")
+            st.warning("Vui lòng tải lên một tệp CV định dạng PDF hoặc DOCX.")
+        elif len((jd_text or "").strip()) < MIN_JD_CHARS:
+            st.warning("Vui lòng nhập đầy đủ nội dung Job Description (JD) trước khi bấm Đánh giá.")
         else:
-            with st.spinner("Đang bóc tách PDF, chấm điểm ATS thang CNTT và tổng hợp nhận xét..."):
-                result = run_cv_analysis_pipeline(
-                    pdf_bytes=uploaded_file.getvalue(),
+            with st.spinner("Đang chuyển CV sang Markdown, bóc tách cấu trúc bằng Gemini và chấm điểm ATS..."):
+                result = run_cv_jd_evaluation(
+                    file_bytes=uploaded_file.getvalue(),
                     file_name=uploaded_file.name,
                     jd_text=jd_text,
-                    domain_override=domain_choice,
-                    target_role=target_role,
-                    use_llm=use_llm,
+                    api_key=manual_api_key or None,
                     db_path=DEFAULT_DB_PATH,
-                    classifier=classifier,
-                    advisor=advisor,
                 )
             if result.get("ok"):
                 st.session_state["active_payload"] = result
                 st.rerun()
             else:
-                st.error(f"Không thể phân tích CV: {result.get('error', 'Lỗi không xác định.')}")
+                st.error(f"Không thể hoàn tất đánh giá: {result.get('error', 'Lỗi không xác định.')}")
 
     active_payload = st.session_state.get("active_payload")
     if active_payload:
         _render_result_view(active_payload)
     else:
-        st.markdown("### Hướng dẫn sử dụng nhanh")
+        st.markdown("### Hướng dẫn sử dụng")
         st.markdown(
-            "1. Tải lên tệp **CV PDF** (1-5 trang) ở thanh bên trái.\n"
-            "2. (Tùy chọn) Chọn một **JD CNTT mẫu** hoặc dán JD riêng để đối chiếu Skill Gap trực tiếp.\n"
-            "3. Bấm **Phân tích CV**:\n"
-            "   - **Nếu là CV CNTT:** Chấm 4 trụ cột thang CNTT, đối chiếu LinkedIn IT JDs và viết lại bullet Google XYZ.\n"
-            "   - **Nếu là CV trái ngành:** Tách rõ điểm Nền tảng (/45) vs Sẵn sàng CNTT (/55) và dùng dữ liệu JobHop/ESCO hiệu chỉnh nhận xét sang IT-lite."
+            "1. Đảm bảo đã có `GEMINI_API_KEY` (trong tệp `.env` hoặc nhập trực tiếp ở thanh bên trái).\n"
+            "2. Tải lên tệp **CV (.pdf hoặc .docx)** thuộc bất kỳ ngành nghề nào.\n"
+            "3. Dán **Job Description (JD)** mục tiêu hoặc chọn nhanh một **JD mẫu đa ngành**.\n"
+            "4. Bấm **Đánh giá CV theo JD** để nhận:\n"
+            "   - **Điểm ATS 5 thành phần (thang 100)** kiểu Resume Matcher, phát hiện từ khóa thiếu, Keyword Stuffing và lỗi đọc PDF.\n"
+            "   - **Nhận xét & Gợi ý cải thiện Google XYZ** dựa trên dữ liệu thực tế của CV (không tự ý bịa hay sửa đè CV)."
         )
 
 

@@ -55,7 +55,10 @@ main
   - Thiết kế lại `core/database.py` (`data/career_assistant.db`) với 2 bảng `cv_jd_analyses` (5 điểm thành phần ATS, Parse Report, Coaching, JSON/Markdown) và `llm_cache` (cache theo SHA-256).
   - Đảm bảo mọi hàm đọc (`list_analyses`, `get_analysis_by_id`, `get_cached_payload`) không tự tạo tệp DB khi chưa tồn tại.
   - Viết mới `tests/test_database.py` kiểm thử CRUD + cache hit/miss trên `tmp_path` (`flake8` 0 lỗi, `pytest` 3/3 passed).
-- [ ] **Task 3.2 - Xây lại Web Dashboard Streamlit (`app.py`)**
+- [x] **Task 3.2 - Xây lại Web Dashboard Streamlit (`app.py`)**
+  - Xây dựng tầng điều phối thuần Python (`BUILTIN_SAMPLE_JDS`, `load_sample_jds`, `run_cv_jd_evaluation`, `record_to_view_payload`) hỗ trợ PDF/DOCX, JD bắt buộc, `GEMINI_API_KEY` bắt buộc và cache SQLite.
+  - Xây dựng giao diện Streamlit gồm Sidebar (nhập/kiểm tra `GEMINI_API_KEY`, upload PDF/DOCX, chọn nhanh 19 JD mẫu đa ngành, ô JD bắt buộc, lịch sử SQLite Xem/Xóa) và 3 Tab (Điểm ATS 5 thành phần & Parse Check + Hành văn, AI Coach Google XYZ, Xuất `.md`/`.json` + JSON/Markdown bóc tách).
+  - Kiểm chứng `flake8` (0 lỗi), clean chars OK, và `AppTest` render sạch không exception.
 - [ ] **Task 3.3 - Viết E2E test (`tests/test_e2e_app.py`), chạy kiểm chứng toàn bộ (`flake8`, `pytest`, Live Gemini Smoke Test) và dừng để đánh giá**
 
 ---
