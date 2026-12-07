@@ -215,3 +215,30 @@
 1. `d95aad4` - feat(db): xay dung tang luu lich su phan tich CV bang SQLite
 2. `2ac90c7` - feat(ui): xay dung dashboard Streamlit cham diem CNTT va hieu chinh trai nganh
 3. Commit Task 3.3 hiện tại - `test(e2e): bo sung kiem thu E2E pipeline UI va chot giai doan 3`
+
+
+---
+
+## 6. Phiên bản v2 - Tái cấu trúc sang Markdown + LLM Parse + ATS theo JD
+
+- **Định hướng mới:** Loại bỏ hoàn toàn nhánh IT-lite, thang ép CNTT, `DomainClassifier`, bộ từ điển ngành (`config/taxonomies/`) và mô hình ML cục bộ (`models/`). Chuyển sang đánh giá CV đa ngành bất kỳ theo **Job Description (JD) bắt buộc** do người dùng cung cấp:
+  - PDF/DOCX -> Markdown + `ATS Parse Check`.
+  - Gemini LLM (`GEMINI_API_KEY` bắt buộc) tách cấu trúc `ParsedResume` và trích yêu cầu `JobRequirements`.
+  - Bộ chấm ATS tất định 5 thành phần chuẩn Resume Matcher (tối ưu song ngữ Việt-Anh, `skill_aliases`, chống Keyword Stuffing, kiểm tra hành văn `Writing Quality`).
+  - AI Cố vấn xuất đánh giá và gợi ý cải thiện Google XYZ (không sửa đè/xuất file CV).
+
+### Bảng theo dõi Giai đoạn 1 (v2) - Dọn kiến trúc cũ & Xây tầng Input / Schemas / Parser
+
+| Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
+| :---: | :--- | :--- | :--- |
+| **1.1** | Dọn kiến trúc cũ, bỏ `config/` + `models/` và tối gọn `requirements.txt` | Hoàn thành | Đã gỡ toàn bộ module/test cũ, cài `python-dotenv`, kiểm tra import 6 thư viện lõi OK |
+| **1.2** | Xây `core/schemas.py` và nâng cấp `core/intake.py` (PDF/DOCX -> Markdown + ATS Parse Check) | Đang chờ | - |
+| **1.3** | Xây `core/llm_client.py` và `core/parsers.py` kèm unit test Giai đoạn 1 | Đang chờ | - |
+
+### Task 1.1 (v2) - Dọn dẹp kiến trúc cũ và tối gọn `requirements.txt`
+- **Công việc đã thực hiện:**
+  1. Gỡ khỏi Git toàn bộ thư mục `config/` (`config/taxonomies/*`), thư mục `models/`, 5 module `core/` cũ (`domain_classifier.py`, `section_parser.py`, `skills_extractor.py`, `career_transitions.py`, `resume_schema.py`) và 10 tệp test cũ gắn với kiến trúc đa ngành/IT-lite.
+  2. Dọn sạch dữ liệu cục bộ không còn dùng: `tests/output/`, `data/analysis_history.db`, `dataset/career_transitions/`, `dataset/domain_resumes/` (giữ nguyên `dataset/linkedin_jds/`, `dataset/vn_real_pdfs/`, `dataset/ats_fit_benchmark/`).
+  3. Tối gọn `requirements.txt` còn 6 thư viện cốt lõi (`pymupdf`, `python-docx`, `pydantic`, `google-genai`, `streamlit`, `python-dotenv`) và cài đặt `python-dotenv` vào `venv`.
+- **Kiểm chứng Task 1.1:**
+  - Chạy kiểm tra import `dotenv`, `fitz`, `docx`, `pydantic`, `google.genai`, `streamlit` trong `venv`: thành công (`All core deps OK`).

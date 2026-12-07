@@ -1,19 +1,13 @@
-# Core PDF & Text Parsing
+# Đọc tài liệu PDF và DOCX sang Markdown
 pymupdf>=1.24.0
+python-docx>=1.1.0
 
-# Data Validation & Schemas
+# Chuẩn hóa cấu trúc dữ liệu (Structured Output)
 pydantic>=2.7.0
-annotated-types>=0.6.0
-typing-extensions>=4.10.0
 
-# Generative AI (Stage 5)
-google-genai>=0.1.0
+# Generative AI (Gemini API)
+google-genai>=1.0.0
 
-# Machine Learning & Domain Classification (Stage 2.5)
-scikit-learn>=1.4.0
-joblib>=1.3.0
-
-# Web Application, Database & Reporting (Stage 6)
+# Giao diện Web và Biến môi trường
 streamlit>=1.35.0
 python-dotenv>=1.0.0
-python-docx>=1.1.0
