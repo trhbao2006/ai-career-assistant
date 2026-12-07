@@ -275,7 +275,7 @@
 | Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
 | :---: | :--- | :--- | :--- |
 | **2.1** | Viết lại `core/ats_scorer.py` theo 5 trụ cột chuẩn Resume Matcher & Writing Quality | Hoàn thành | `flake8` 0 lỗi; đủ 5 trụ cột + tái phân bổ trọng số + `evaluate_writing_quality` |
-| **2.2** | Viết lại `core/llm_advisor.py` (AI Đánh giá & Gợi ý cải thiện Google XYZ) | Đang chờ | - |
+| **2.2** | Viết lại `core/llm_advisor.py` (AI Đánh giá & Gợi ý cải thiện Google XYZ) | Hoàn thành | `flake8` 0 lỗi; chỉ còn 1 luồng coaching gắn trực tiếp điểm ATS tất định & cấm bịa số liệu |
 | **2.3** | Viết bộ Unit Test Giai đoạn 2 (`test_ats_scorer.py`, `test_llm_advisor.py`) | Đang chờ | - |
 
 ### Task 2.1 (v2) - Viết lại `core/ats_scorer.py`
@@ -285,3 +285,11 @@
   3. Giữ cơ chế chống Keyword Stuffing (`unverified_skills`), phát hiện kỹ năng thực chứng bị quên ghi ở mục Skills (`unlisted_evidence_skills`) và đánh giá hành văn từng bullet qua `evaluate_writing_quality()`.
 - **Kiểm chứng Task 2.1:**
   - `flake8` trên `core/ats_scorer.py`: **0 lỗi**.
+
+### Task 2.2 (v2) - Viết lại `core/llm_advisor.py`
+- **Công việc đã thực hiện:**
+  1. Đơn giản hóa toàn bộ `core/llm_advisor.py` về một luồng cố vấn duy nhất `generate_cv_coaching()` trả về `CVCoachingResult`.
+  2. Truyền đầy đủ ngữ cảnh CV thực tế (các bullet kinh nghiệm/dự án), yêu cầu JD, 5 điểm thành phần ATS, danh sách kỹ năng thiếu/Keyword Stuffing, `ATSParseReport` và `WritingQualityReport` vào Gemini, kèm quy tắc cấm tự đổi điểm ATS hoặc bịa thêm kinh nghiệm/số liệu (`[điền số liệu]`).
+  3. Viết hàm `format_coaching_markdown()` xuất báo cáo đánh giá chuẩn Markdown để người dùng tải về từ Dashboard.
+- **Kiểm chứng Task 2.2:**
+  - `flake8` trên `core/llm_advisor.py`: **0 lỗi**.
