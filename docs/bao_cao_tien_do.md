@@ -232,7 +232,7 @@
 | Mã Task | Nội dung chính | Trạng thái | Kết quả kiểm chứng |
 | :---: | :--- | :--- | :--- |
 | **1.1** | Dọn kiến trúc cũ, bỏ `config/` + `models/` và tối gọn `requirements.txt` | Hoàn thành | Đã gỡ toàn bộ module/test cũ, cài `python-dotenv`, kiểm tra import 6 thư viện lõi OK |
-| **1.2** | Xây `core/schemas.py` và nâng cấp `core/intake.py` (PDF/DOCX -> Markdown + ATS Parse Check) | Đang chờ | - |
+| **1.2** | Xây `core/schemas.py` và nâng cấp `core/intake.py` (PDF/DOCX -> Markdown + ATS Parse Check) | Hoàn thành | `flake8` 0 lỗi; `GenerateContentConfig` hợp lệ cho 3 schema Gemini; đọc `CV_backend_1.pdf` sang Markdown sạch + `ATSParseReport` |
 | **1.3** | Xây `core/llm_client.py` và `core/parsers.py` kèm unit test Giai đoạn 1 | Đang chờ | - |
 
 ### Task 1.1 (v2) - Dọn dẹp kiến trúc cũ và tối gọn `requirements.txt`
@@ -242,3 +242,15 @@
   3. Tối gọn `requirements.txt` còn 6 thư viện cốt lõi (`pymupdf`, `python-docx`, `pydantic`, `google-genai`, `streamlit`, `python-dotenv`) và cài đặt `python-dotenv` vào `venv`.
 - **Kiểm chứng Task 1.1:**
   - Chạy kiểm tra import `dotenv`, `fitz`, `docx`, `pydantic`, `google.genai`, `streamlit` trong `venv`: thành công (`All core deps OK`).
+
+### Task 1.2 (v2) - Xây `core/schemas.py` và nâng cấp `core/intake.py`
+- **Công việc đã thực hiện:**
+  1. Tạo mới `core/schemas.py` chuẩn hóa toàn bộ Pydantic v2 models (`PersonalInfo`, `ExperienceItem`, `ProjectItem`, `EducationItem`, `ParsedResume`, `SkillAlias`, `JobRequirements`, `ATSParseReport`, `WritingQualityReport`, `ATSSubScores`, `ATSScoreResult`, `CVCoachingResult`), không sử dụng `Dict[...]` để tương thích trực tiếp với `response_schema` của `google-genai`.
+  2. Nâng cấp `core/intake.py`:
+     - Hỗ trợ cả **PDF** (`pymupdf`) và **DOCX** (`python-docx`, giữ Heading, danh sách và nội dung bảng).
+     - Xuất **Markdown sạch** (tính cỡ chữ thân bài để gắn `#`/`##`, đọc Header -> Cột trái -> Cột phải cho bố cục 2 cột, chuẩn hóa gạch đầu dòng và lọc glyph PUA vỡ font).
+     - Xây dựng bộ kiểm tra **ATS Parse Check** 5 tiêu chí (`text_layer`, `garbled_glyphs`, `layout_complexity`, `page_count`, `contact_signals`).
+- **Kiểm chứng Task 1.2:**
+  - `flake8` trên `core/schemas.py`, `core/intake.py`: **0 lỗi**.
+  - Kiểm tra `types.GenerateContentConfig(response_mime_type='application/json', response_schema=...)` hợp lệ cho cả 3 schema Gemini (`ParsedResume`, `JobRequirements`, `CVCoachingResult`).
+  - Đọc thử `tests/CV Test/CV_backend_1.pdf`: `is_valid=True`, `page_count=2`, `has_two_columns=True`, tách chuẩn `# Tran Van A`, `## THÔNG TIN CÁ NHÂN`, `## KỸ NĂNG`.

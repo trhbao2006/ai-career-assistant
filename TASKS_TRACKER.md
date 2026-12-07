@@ -24,7 +24,9 @@ main
   - Xóa `config/`, `models/`, 5 module `core/` cũ (`domain_classifier.py`, `section_parser.py`, `skills_extractor.py`, `career_transitions.py`, `resume_schema.py`) và 10 tệp test cũ lỗi thời.
   - Dọn file cục bộ không còn dùng (`tests/output/`, `data/analysis_history.db`, `dataset/career_transitions/`, `dataset/domain_resumes/`).
   - Tối gọn `requirements.txt` (chỉ giữ `pymupdf`, `python-docx`, `pydantic`, `google-genai`, `streamlit`, `python-dotenv`) và cài `python-dotenv` vào `venv`.
-- [ ] **Task 1.2 - Xây `core/schemas.py` và nâng cấp `core/intake.py` (PDF/DOCX sang Markdown + ATS Parse Check)**
+- [x] **Task 1.2 - Xây `core/schemas.py` và nâng cấp `core/intake.py` (PDF/DOCX sang Markdown + ATS Parse Check)**
+  - Tạo `core/schemas.py` chứa toàn bộ Pydantic v2 models (`ParsedResume`, `JobRequirements`, `ATSParseReport`, `ATSScoreResult`, `CVCoachingResult`), không dùng `Dict[...]` để tương thích 100% Gemini Structured Output.
+  - Nâng cấp `core/intake.py` đọc cả PDF (`pymupdf`) và DOCX (`python-docx`) sang Markdown sạch (giữ heading, bullet, bảng, xử lý 2 cột), kèm 5 tiêu chí `ATSParseReport`.
 - [ ] **Task 1.3 - Xây `core/llm_client.py` và `core/parsers.py` kèm unit test Giai đoạn 1**
 
 ---
