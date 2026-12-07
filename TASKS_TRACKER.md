@@ -59,7 +59,10 @@ main
   - Xây dựng tầng điều phối thuần Python (`BUILTIN_SAMPLE_JDS`, `load_sample_jds`, `run_cv_jd_evaluation`, `record_to_view_payload`) hỗ trợ PDF/DOCX, JD bắt buộc, `GEMINI_API_KEY` bắt buộc và cache SQLite.
   - Xây dựng giao diện Streamlit gồm Sidebar (nhập/kiểm tra `GEMINI_API_KEY`, upload PDF/DOCX, chọn nhanh 19 JD mẫu đa ngành, ô JD bắt buộc, lịch sử SQLite Xem/Xóa) và 3 Tab (Điểm ATS 5 thành phần & Parse Check + Hành văn, AI Coach Google XYZ, Xuất `.md`/`.json` + JSON/Markdown bóc tách).
   - Kiểm chứng `flake8` (0 lỗi), clean chars OK, và `AppTest` render sạch không exception.
-- [ ] **Task 3.3 - Viết E2E test (`tests/test_e2e_app.py`), chạy kiểm chứng toàn bộ (`flake8`, `pytest`, Live Gemini Smoke Test) và dừng để đánh giá**
+- [x] **Task 3.3 - Viết E2E test (`tests/test_e2e_app.py`), chạy kiểm chứng toàn bộ (`flake8`, `pytest`, Live Gemini Smoke Test) và dừng để đánh giá**
+  - Viết mới `tests/test_e2e_app.py` (5 test: E2E PDF + cache SQLite, E2E DOCX, guardrails thiếu JD / file hỏng / thiếu API key, `AppTest` cả trạng thái khởi đầu & kết quả, và `test_e2e_live_gemini_optional`).
+  - Cập nhật model mặc định `gemini-3.5-flash` (và chuỗi dự phòng model hiện hành) trong `core/llm_client.py` sau khi phát hiện `gemini-2.5-flash` trả 404.
+  - Kiểm chứng thực tế: `flake8` (0 lỗi), clean chars 17 tệp OK, `pytest -v` (**25 passed, 1 skipped**), Live Gemini thật (`RUN_LIVE_LLM_TEST=true`) **PASSED** (`score=62.4/100 Moderate Match`, `model=gemini-3.5-flash`, `rewrites=5`).
 
 ---
 

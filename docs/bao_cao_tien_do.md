@@ -310,7 +310,7 @@
 | :---: | :--- | :--- | :--- |
 | **3.1** | Nâng cấp `core/database.py` (Lịch sử CV-JD + `llm_cache`) & `tests/test_database.py` | Hoàn thành | `flake8` 0 lỗi; `pytest tests/test_database.py -v` đạt **3 passed** |
 | **3.2** | Xây lại Web Dashboard Streamlit (`app.py`) | Hoàn thành | `flake8` 0 lỗi; nạp **19 JD mẫu đa ngành** (5 VI + 14 LinkedIn); `AppTest` render sạch |
-| **3.3** | Viết E2E test (`tests/test_e2e_app.py`), kiểm chứng toàn diện & Live Gemini Smoke Test | Đang chờ | - |
+| **3.3** | Viết E2E test (`tests/test_e2e_app.py`), kiểm chứng toàn diện & Live Gemini Smoke Test | Hoàn thành | `flake8` 0 lỗi; `pytest -v` **25 passed, 1 skipped**; Live Gemini thật **PASSED** (`62.4/100`) |
 
 ### Task 3.1 (v2) - Nâng cấp `core/database.py` và `tests/test_database.py`
 - **Công việc đã thực hiện:**
@@ -331,3 +331,37 @@
   - `flake8` trên `app.py`: **0 lỗi**.
   - Kiểm tra `load_sample_jds()`: nạp thành công **19 JD mẫu**, không chứa ký tự trang trí.
   - Chạy `AppTest.from_file('app.py')`: render trang khởi đầu thành công (**0 exception**).
+
+### Task 3.3 (v2) - Kiểm thử E2E, xác minh Live Gemini API và chốt Giai đoạn 3
+- **Công việc đã thực hiện:**
+  1. Xây dựng `tests/test_e2e_app.py` gồm 5 bài kiểm thử:
+     - `test_e2e_pipeline_pdf_with_mock_llm_and_cache`: chạy trọn pipeline trên `tests/CV Test/CV_backend_1.pdf`, kiểm tra lưu/đọc SQLite và xác nhận lần chạy 2 trúng cache parse CV/JD.
+     - `test_e2e_pipeline_docx_support`: kiểm tra pipeline với tệp `.docx` ngành Kế toán tạo bằng `python-docx`.
+     - `test_e2e_guardrails_missing_jd_invalid_file_missing_key`: xác nhận chặn JD rỗng, PDF hỏng và thiếu `GEMINI_API_KEY` (không sinh DB rác).
+     - `test_streamlit_app_renders_landing_and_result_view`: dùng `streamlit.testing.v1.AppTest` kiểm chứng giao diện `app.py` render sạch ở cả màn hình hướng dẫn lẫn màn hình kết quả 3 Tab.
+     - `test_e2e_live_gemini_optional`: kiểm thử trực tiếp trên Gemini Live API khi bật `RUN_LIVE_LLM_TEST=true`.
+  2. Khi chạy kiểm chứng thực tế với Gemini API, phát hiện model dự phòng `gemini-2.5-flash` trả mã `404 NOT_FOUND` (đã ngừng cấp cho tài khoản mới); cập nhật `DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"` cùng chuỗi dự phòng mới (`gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.8-flash`) trong `core/llm_client.py`.
+- **Kiểm chứng tổng thể đến hết Giai đoạn 3 (v2):**
+  - `.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics`: **0 lỗi**.
+  - Kiểm tra ký tự trang trí/emoji trên toàn bộ **17 tệp** mã nguồn, test và tài liệu: **0 vi phạm**.
+  - `.\venv\Scripts\python.exe -m pytest -v` (chế độ CI mặc định): **25 passed, 1 skipped** (`test_e2e_live_gemini_optional`).
+  - Live Gemini Smoke Test (`RUN_LIVE_LLM_TEST=true` trên `tests/CV Test/CV_backend_1.pdf` + JD Backend Developer): **1 passed** (`role=Backend Developer (Fresher - Junior)`, `model=gemini-3.5-flash`, `score=62.4/100 - Moderate Match`, `rewrites=5`).
+  - Không phát sinh tệp `.db` runtime trong `data/`.
+
+| Hạng mục kiểm tra v2 (đến Giai đoạn 3) | Lệnh thực thi | Kết quả đo được thực tế |
+| :--- | :--- | :--- |
+| Kiểm tra cú pháp & biến lỗi | `.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics` | **0 lỗi** |
+| Bộ kiểm thử tự động toàn repo | `.\venv\Scripts\python.exe -m pytest -v` | **25 passed, 1 skipped** |
+| Kiểm chứng Gemini Live thật | `RUN_LIVE_LLM_TEST=true` + `pytest tests/test_e2e_app.py -k live -v -s` | **1 passed** (`62.4/100`, `gemini-3.5-flash`, 5 gợi ý viết lại) |
+| Khởi chạy Web Dashboard | `.\venv\Scripts\python.exe -m streamlit run app.py` | Sẵn sàng sử dụng (đã xác minh `AppTest` cả landing & 3 Tab kết quả) |
+
+### Danh sách commit v2 trên nhánh `main` (chưa push)
+1. `3d70a26` - chore(cleanup): don dep kien truc cu bo taxonomies models va toi gon requirements
+2. `dfe1685` - feat(intake): xay dung schemas va chuan hoa bo doc PDF DOCX sang Markdown kem ATS Parse Check
+3. `2101412` - feat(parser): xay dung GeminiClient va LLM parser cho CV Markdown va JD kem unit test
+4. `c1f8ea4` - feat(ats): xay dung bo cham diem ATS 5 thanh phan kieu Resume Matcher va kiem tra hanh van
+5. `aed574b` - feat(advisor): xay dung tang AI danh gia CV theo JD va goi y cai thien Google XYZ
+6. `bda8c0d` - test(core): bo sung unit test cho ATS scorer va AI coaching giai doan 2
+7. `5ad7e2b` - feat(db): nang cap SQLite luu lich su CV-JD va cache ket qua parse LLM
+8. `b471e20` - feat(ui): xay dung web dashboard Streamlit danh gia CV theo JD va goi y cai thien
+9. Commit Task 3.3 hiện tại - `test(e2e): bo sung kiem thu E2E pipeline Streamlit va chot giai doan 3`

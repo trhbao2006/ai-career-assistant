@@ -1,155 +1,252 @@
-"""Kiểm thử End-to-End (E2E) cho quy trình phân tích CV, SQLite và giao diện Streamlit."""
+"""Kiểm thử End-to-End cho toàn bộ luồng AI Career Assistant v2 và giao diện Streamlit."""
 
+import io
 import os
+from collections import Counter
 from pathlib import Path
 
-import pymupdf
+import docx
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from app import record_to_view_payload, run_cv_analysis_pipeline
-from core.database import DEFAULT_DB_PATH, get_analysis_by_id, list_analyses
+from app import BUILTIN_SAMPLE_JDS, record_to_view_payload, run_cv_jd_evaluation
+from core.database import get_analysis_by_id, list_analyses
+from core.schemas import (
+    BulletRewriteSuggestion,
+    CVCoachingResult,
+    EducationItem,
+    ExperienceItem,
+    JobRequirements,
+    ParsedResume,
+    PersonalInfo,
+    PriorityAction,
+    SkillAlias,
+)
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+APP_PATH = ROOT_DIR / "app.py"
+SAMPLE_PDF = Path(__file__).resolve().parent / "CV Test" / "CV_backend_1.pdf"
 
 
-def _make_pdf_bytes(text: str) -> bytes:
-    """Tạo tệp PDF hợp lệ trong bộ nhớ phục vụ kiểm thử E2E độc lập trên CI."""
-    doc = pymupdf.open()
-    page = doc.new_page()
-    rect = pymupdf.Rect(50, 50, 545, 790)
-    page.insert_textbox(rect, text, fontsize=11)
-    pdf_bytes = doc.tobytes()
-    doc.close()
-    return pdf_bytes
+class _MockE2ELLMClient:
+    """LLM giả lập đếm số lượt gọi theo từng loại schema."""
+
+    def __init__(self) -> None:
+        self.calls: Counter = Counter()
+        self.last_used_model = "mock-gemini-flash"
+
+    def generate_structured(self, prompt, system_instruction, response_schema, temperature=0.1):
+        self.calls[response_schema.__name__] += 1
+        if response_schema is ParsedResume:
+            return ParsedResume(
+                personal_info=PersonalInfo(
+                    name="Tran Van A",
+                    headline="Back-end developer",
+                    email="abcde@gmail.com",
+                    phone="0123456789",
+                ),
+                summary="Phat trien backend voi Node.js, PostgreSQL va RESTful API.",
+                experience=[
+                    ExperienceItem(
+                        title="Back-end developer",
+                        company="Tech Studio",
+                        date_range="01/2023 - Hien tai",
+                        bullets=["Xay dung RESTful API voi FastAPI va PostgreSQL cho 5000 nguoi dung."],
+                    )
+                ],
+                education=[EducationItem(school="DH Bach khoa", degree="CNTT", date_range="09/2018 - 06/2022")],
+                skills=["Node.js", "Python", "PostgreSQL", "Docker"],
+            )
+        if response_schema is JobRequirements:
+            return JobRequirements(
+                role="Backend Developer",
+                company="Sample Tech",
+                required_skills=["Python", "PostgreSQL", "Docker"],
+                preferred_skills=["Redis"],
+                keywords=["Python", "FastAPI", "PostgreSQL", "Docker", "RESTful API", "Git"],
+                skill_aliases=[SkillAlias(canonical="PostgreSQL", aliases=["Postgres"])],
+            )
+        if response_schema is CVCoachingResult:
+            return CVCoachingResult(
+                verdict_summary="Ho so phu hop tot voi vi tri Backend Developer nho nen tang Python va PostgreSQL.",
+                strengths=["Co kinh nghiem thuc te voi FastAPI va PostgreSQL."],
+                weaknesses=["Chua the hien ro kinh nghiem Git va Unit Test trong mo ta du an."],
+                score_explanation="Diem ATS cao nho khop tu khoa cot loi va day du cau truc.",
+                priority_actions=[
+                    PriorityAction(
+                        category="Ky nang & Tu khoa",
+                        priority="Cao",
+                        action="Bo sung vi du su dung Git va Unit Test trong phan Kinh nghiem.",
+                    )
+                ],
+                bullet_rewrites=[
+                    BulletRewriteSuggestion(
+                        location="Kinh nghiem 1 (Back-end developer)",
+                        original_bullet="Xay dung RESTful API voi FastAPI va PostgreSQL cho 5000 nguoi dung.",
+                        improved_bullet="Thiet ke va van hanh RESTful API bang FastAPI + PostgreSQL phuc vu 5000 nguoi dung, giam [dien so lieu]% thoi gian phan hoi.",
+                        target_keywords=["FastAPI", "PostgreSQL", "RESTful API"],
+                        reason="Nhan manh hieu nang va ket qua do luong theo Google XYZ.",
+                    )
+                ],
+                interview_focus_notes=["Chuan bi vi du ve toi uu truy van SQL va quy trinh CI/CD voi Git."],
+            )
+        raise AssertionError(f"Unexpected schema: {response_schema}")
 
 
-def test_e2e_pipeline_it_pdf_and_sqlite_history(tmp_path: Path):
-    db_file = tmp_path / "e2e_it.db"
-    sample_pdf = Path("tests/CV Test/CV_backend_1.pdf")
-    if sample_pdf.exists():
-        pdf_bytes = sample_pdf.read_bytes()
-        file_name = sample_pdf.name
-    else:
-        pdf_bytes = _make_pdf_bytes(
-            "NGUYEN VAN AN\n"
-            "Email: an@dev.vn | Phone: 0912345678 | https://github.com/nguyenvanan\n\n"
-            "EDUCATION\n"
-            "Hanoi University of Science and Technology - Computer Science\n\n"
-            "SKILLS\n"
-            "Python, FastAPI, PostgreSQL, Docker, Git, RESTful API, Unit Testing\n\n"
-            "PROJECTS\n"
-            "- Built RESTful API booking backend using Python FastAPI and PostgreSQL.\n"
-            "- Added Redis caching and unit tests, reducing latency by 35% to 20ms for 2000+ users.\n"
-        )
-        file_name = "sample_it.pdf"
+def test_e2e_pipeline_pdf_with_mock_llm_and_cache(tmp_path: Path) -> None:
+    assert SAMPLE_PDF.exists()
+    db_file = tmp_path / "e2e.db"
+    mock_llm = _MockE2ELLMClient()
+    pdf_bytes = SAMPLE_PDF.read_bytes()
+    jd_text = BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"]
 
-    res = run_cv_analysis_pipeline(
-        pdf_bytes=pdf_bytes,
-        file_name=file_name,
-        use_llm=False,
+    res1 = run_cv_jd_evaluation(
+        file_bytes=pdf_bytes,
+        file_name=SAMPLE_PDF.name,
+        jd_text=jd_text,
         db_path=db_file,
+        llm_client=mock_llm,
+        use_cache=True,
     )
-    assert res["ok"] is True
-    assert res["advice_mode"] == "it"
-    assert res["record_id"] is not None
-    assert res["ats_evaluation"]["domain"] == "it"
-    assert res["advice_data"] is not None
-    assert len(res["advice_data"].get("rewritten_bullets", [])) >= 1
+    assert res1["ok"] is True
+    assert res1["record_id"] is not None
+    assert res1["ats_result"]["overall_score"] > 60.0
+    assert "# Báo cáo Đánh giá CV theo Job Description" in res1["report_markdown"]
+    assert mock_llm.calls["ParsedResume"] == 1
+    assert mock_llm.calls["JobRequirements"] == 1
+    assert mock_llm.calls["CVCoachingResult"] == 1
 
-    rec = get_analysis_by_id(res["record_id"], db_path=db_file)
+    # Kiểm tra đọc lại bản ghi từ SQLite và chuyển sang payload UI
+    rec = get_analysis_by_id(res1["record_id"], db_path=db_file)
     assert rec is not None
-    restored = record_to_view_payload(rec)
-    assert restored["advice_mode"] == "it"
-    assert restored["ats_evaluation"]["total_score"] == res["ats_evaluation"]["total_score"]
+    view_payload = record_to_view_payload(rec)
+    assert view_payload["candidate_name"] == res1["candidate_name"]
+    assert view_payload["ats_result"]["overall_score"] == res1["ats_result"]["overall_score"]
 
-
-def test_e2e_pipeline_non_it_pdf_experience_fallback(tmp_path: Path):
-    db_file = tmp_path / "e2e_non_it.db"
-    econ_pdf = _make_pdf_bytes(
-        "TRAN THI BINH\n"
-        "Email: binh.tran@gmail.com | Phone: 0987654321 | linkedin.com/in/binhtran\n\n"
-        "EDUCATION\n"
-        "National Economics University - Finance and Accounting\n\n"
-        "SKILLS\n"
-        "Financial Analysis, Accounting, Budgeting, Microsoft Excel, SAP, Communication\n\n"
-        "EXPERIENCE\n"
-        "- Managed monthly financial statements and general ledger reconciliation for 25+ clients.\n"
-        "- Built automated Excel KPI dashboards, cutting month-end closing time by 30%.\n"
-        "- Audited revenue reports across 4 departments with 99% accuracy.\n"
-    )
-
-    res = run_cv_analysis_pipeline(
-        pdf_bytes=econ_pdf,
-        file_name="econ_cv.pdf",
-        use_llm=False,
+    # Chạy lại cùng CV + JD -> ParsedResume & JobRequirements phải dùng cache SQLite
+    res2 = run_cv_jd_evaluation(
+        file_bytes=pdf_bytes,
+        file_name=SAMPLE_PDF.name,
+        jd_text=jd_text,
         db_path=db_file,
+        llm_client=mock_llm,
+        use_cache=True,
+    )
+    assert res2["ok"] is True
+    assert mock_llm.calls["ParsedResume"] == 1
+    assert mock_llm.calls["JobRequirements"] == 1
+    assert mock_llm.calls["CVCoachingResult"] == 2
+    assert len(list_analyses(db_path=db_file)) == 2
+
+
+def test_e2e_pipeline_docx_support(tmp_path: Path) -> None:
+    doc = docx.Document()
+    doc.add_heading("Lê Thị Lan", level=1)
+    doc.add_paragraph("Kế toán Tổng hợp | lan@example.com | 0987654321")
+    doc.add_heading("Kinh nghiệm", level=2)
+    doc.add_paragraph("Hạch toán chứng từ trên MISA và lập báo cáo thuế cho 3 công ty con.", style="List Bullet")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    db_file = tmp_path / "docx_e2e.db"
+    mock_llm = _MockE2ELLMClient()
+    res = run_cv_jd_evaluation(
+        file_bytes=buf.getvalue(),
+        file_name="ke_toan_lan.docx",
+        jd_text=BUILTIN_SAMPLE_JDS["Tài chính - Kế toán Tổng hợp (Mẫu VI)"],
+        db_path=db_file,
+        llm_client=mock_llm,
+        use_cache=False,
     )
     assert res["ok"] is True
-    assert res["ats_evaluation"]["is_cross_domain"] is True
-    assert res["ats_evaluation"]["used_experience_fallback"] is True
-    assert res["ats_evaluation"]["detected_domain"] == "economics"
-    assert res["advice_mode"] == "cross_domain"
-
-    advice = res["advice_data"] or {}
-    roles = advice.get("recommended_it_lite_roles") or []
-    assert len(roles) >= 2
-    assert any(r.get("esco_code") for r in roles)
-    assert "ESCO" in (advice.get("dataset_evidence_summary") or "")
-    assert "LinkedIn" in (advice.get("dataset_evidence_summary") or "")
-
-    history = list_analyses(db_path=db_file)
-    assert len(history) == 1
-    assert history[0]["advice_mode"] == "cross_domain"
+    assert res["parse_report"]["file_type"] == "docx"
 
 
-def test_e2e_pipeline_invalid_pdf_guardrail(tmp_path: Path):
-    db_file = tmp_path / "e2e_invalid.db"
-    res = run_cv_analysis_pipeline(
-        pdf_bytes=b"not-a-valid-pdf",
-        file_name="broken.pdf",
-        use_llm=False,
+def test_e2e_guardrails_missing_jd_invalid_file_missing_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file = tmp_path / "guardrail.db"
+    pdf_bytes = SAMPLE_PDF.read_bytes()
+
+    # 1. Thiếu JD
+    r_no_jd = run_cv_jd_evaluation(pdf_bytes, "cv.pdf", "  ", api_key="dummy-key", db_path=db_file)
+    assert r_no_jd["ok"] is False
+
+    # 2. Tệp CV hỏng
+    r_bad_file = run_cv_jd_evaluation(
+        b"not a valid pdf",
+        "bad.pdf",
+        BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        api_key="dummy-key",
         db_path=db_file,
     )
-    assert res["ok"] is False
-    assert res.get("error")
-    assert list_analyses(db_path=db_file) == []
+    assert r_bad_file["ok"] is False
+
+    # 3. Thiếu GEMINI_API_KEY
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    r_no_key = run_cv_jd_evaluation(
+        pdf_bytes,
+        "cv.pdf",
+        BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        api_key=None,
+        db_path=db_file,
+    )
+    assert r_no_key["ok"] is False
+    assert "GEMINI_API_KEY" in r_no_key["error"]
+    assert not db_file.exists()
 
 
-def test_streamlit_app_renders_without_exception():
-    db_existed_before = DEFAULT_DB_PATH.exists()
-    app_path = Path(__file__).resolve().parent.parent / "app.py"
-    at = AppTest.from_file(app_path, default_timeout=20)
+def test_streamlit_app_renders_landing_and_result_view(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    isolated_db = tmp_path / "ui_test.db"
+    monkeypatch.setattr("app.DEFAULT_DB_PATH", isolated_db)
+    monkeypatch.setattr("core.database.DEFAULT_DB_PATH", isolated_db)
+
+    at = AppTest.from_file(str(APP_PATH), default_timeout=20)
     at.run()
-
     assert not at.exception
-    assert len(at.title) >= 1
-    assert "AI Career Assistant" in at.title[0].value
-    if not db_existed_before:
-        assert not DEFAULT_DB_PATH.exists()
+    assert len(at.title) == 1
+
+    # Kiểm tra render trạng thái sau khi đã đánh giá xong (3 Tabs + biểu đồ + nút tải)
+    mock_llm = _MockE2ELLMClient()
+    result = run_cv_jd_evaluation(
+        file_bytes=SAMPLE_PDF.read_bytes(),
+        file_name=SAMPLE_PDF.name,
+        jd_text=BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        db_path=isolated_db,
+        llm_client=mock_llm,
+    )
+    assert result["ok"] is True
+
+    at.session_state["active_payload"] = result
+    at.run()
+    assert not at.exception
+    assert len(at.metric) >= 4
+    assert not Path("data/career_assistant.db").exists()
 
 
 @pytest.mark.skipif(
     os.getenv("RUN_LIVE_LLM_TEST") != "true",
-    reason="Bo qua goi live Gemini API khi chay pytest mac dinh. Bat RUN_LIVE_LLM_TEST=true de kiem tra.",
+    reason="Chỉ chạy khi bật RUN_LIVE_LLM_TEST=true",
 )
-def test_e2e_live_gemini_optional(tmp_path: Path):
-    db_file = tmp_path / "e2e_live.db"
-    econ_pdf = _make_pdf_bytes(
-        "LE HOANG ANH\n"
-        "Email: anh.le@gmail.com | Phone: 0911223344\n\n"
-        "EDUCATION\n"
-        "University of Economics - Business Administration\n\n"
-        "SKILLS\n"
-        "Financial Analysis, Excel, Budgeting, Process Improvement, Communication\n\n"
-        "EXPERIENCE\n"
-        "- Managed sales KPI reporting and customer data reconciliation for 30+ accounts.\n"
-        "- Automated weekly spreadsheet workflows, reducing manual effort by 25%.\n"
-    )
-    res = run_cv_analysis_pipeline(
-        pdf_bytes=econ_pdf,
-        file_name="live_econ.pdf",
-        use_llm=True,
+def test_e2e_live_gemini_optional(tmp_path: Path) -> None:
+    db_file = tmp_path / "live_gemini.db"
+    res = run_cv_jd_evaluation(
+        file_bytes=SAMPLE_PDF.read_bytes(),
+        file_name=SAMPLE_PDF.name,
+        jd_text=BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
         db_path=db_file,
+        use_cache=False,
     )
-    assert res["ok"] is True
-    assert res["advice_mode"] == "cross_domain"
-    assert res["advice_data"] is not None
+    assert res["ok"] is True, res.get("error")
+    assert 0.0 < res["ats_result"]["overall_score"] <= 100.0
+    assert len(res["coaching"]["priority_actions"]) >= 1
+    assert len(res["coaching"]["bullet_rewrites"]) >= 1
+    print(
+        f"\n[LIVE GEMINI] role={res['target_role']} | model={res['model_used']} | "
+        f"score={res['ats_result']['overall_score']}/100 ({res['ats_result']['match_level']}) | "
+        f"rewrites={len(res['coaching']['bullet_rewrites'])}"
+    )
