@@ -1,4 +1,4 @@
-"""Kiểm thử tầng AI Cố vấn đánh giá CV-JD và xuất báo cáo Markdown."""
+"""Kiểm thử tầng AI Rewrite (Lớp 3) theo STAR / Google XYZ và xuất báo cáo Markdown 3 lớp."""
 
 import re
 
@@ -14,12 +14,11 @@ from core.schemas import (
     ParseCheckItem,
     ParsedResume,
     PersonalInfo,
-    PriorityAction,
 )
 
 
 class _MockAdvisorLLM:
-    """LLM giả lập ghi nhận prompt truyền vào và trả về CVCoachingResult hợp lệ."""
+    """LLM giả lập ghi nhận prompt truyền vào và trả về CVCoachingResult đúng 2 trường Lớp 3."""
 
     def __init__(self) -> None:
         self.last_prompt = ""
@@ -30,31 +29,40 @@ class _MockAdvisorLLM:
         self.last_prompt = prompt
         self.last_system = system_instruction
         return CVCoachingResult(
-            verdict_summary="Hồ sơ đạt 78.5/100, phù hợp mức Khá với vị trí Marketing Executive nhưng thiếu chứng minh số liệu Google Ads.",
-            strengths=["Có kinh nghiệm chạy chiến dịch Facebook Ads và lập kế hoạch nội dung."],
-            weaknesses=["Thiếu kỹ năng bắt buộc Google Analytics theo yêu cầu JD."],
-            score_explanation="Điểm khớp từ khóa đạt cao nhờ kinh nghiệm nội dung, nhưng độ phủ kỹ năng bị trừ do thiếu Google Analytics.",
-            priority_actions=[
-                PriorityAction(
-                    category="Kỹ năng & Từ khóa",
-                    priority="Cao",
-                    action="Bổ sung kinh nghiệm đo lường trên Google Analytics nếu từng sử dụng trong dự án.",
-                )
-            ],
+            improved_summary=(
+                "Marketing Executive với 2 năm kinh nghiệm Content Marketing và tối ưu chiến dịch Facebook Ads, "
+                "định hướng mở rộng đo lường chuyển đổi trên Google Analytics."
+            ),
             bullet_rewrites=[
                 BulletRewriteSuggestion(
                     location="Kinh nghiệm 1 (Marketing Executive)",
+                    formula="Google XYZ",
                     original_bullet="Chịu trách nhiệm viết bài Facebook cho công ty.",
-                    improved_bullet="Triển khai nội dung Facebook giúp tăng [điền số liệu]% tương tác và mang về [điền số liệu] khách hàng tiềm năng/tháng.",
+                    improved_bullet=(
+                        "Đã đạt được mức tăng [điền số liệu: % tương tác] và mang về [điền số liệu: số lead/tháng], "
+                        "thông qua việc triển khai chuỗi nội dung Facebook Ads hướng chuyển đổi."
+                    ),
+                    metric_hint="Tỷ lệ % tăng trưởng tương tác, số bài viết/tháng và số lead thu về.",
                     target_keywords=["Facebook Ads", "Content Marketing"],
                     reason="Chuyển từ mô tả thụ động sang cấu trúc kết quả Google XYZ mà không bịa số liệu.",
-                )
+                ),
+                BulletRewriteSuggestion(
+                    location="Kinh nghiệm 1 (Marketing Executive)",
+                    formula="STAR",
+                    original_bullet="Hỗ trợ theo dõi hiệu quả quảng cáo hàng tuần.",
+                    improved_bullet=(
+                        "Trước nhu cầu tối ưu chi phí quảng cáo (S/T), thiết lập bảng theo dõi chỉ số kênh Facebook Ads (A), "
+                        "giúp tối ưu [điền số liệu: % chi phí/lead] mỗi tháng (R)."
+                    ),
+                    metric_hint="Tỷ lệ % giảm CPL hoặc mức tăng ROAS.",
+                    target_keywords=["Facebook Ads"],
+                    reason="Áp dụng khung STAR thể hiện rõ bối cảnh, hành động và kết quả đo lường.",
+                ),
             ],
-            interview_focus_notes=["Chuẩn bị giải thích cách đo ROI chiến dịch khi chưa dùng sâu Google Analytics."],
         )
 
 
-def test_generate_coaching_passes_ats_context_and_returns_schema() -> None:
+def test_generate_coaching_passes_ats_context_and_returns_3layer_markdown() -> None:
     resume = ParsedResume(
         personal_info=PersonalInfo(name="Trần Thu Hà", headline="Marketing Executive", email="ha@example.com"),
         summary="2 năm kinh nghiệm Content Marketing và Facebook Ads.",
@@ -63,7 +71,10 @@ def test_generate_coaching_passes_ats_context_and_returns_schema() -> None:
                 title="Marketing Executive",
                 company="Media JSC",
                 date_range="02/2022 - Hiện tại",
-                bullets=["Chịu trách nhiệm viết bài Facebook cho công ty."],
+                bullets=[
+                    "Chịu trách nhiệm viết bài Facebook cho công ty.",
+                    "Hỗ trợ theo dõi hiệu quả quảng cáo hàng tuần.",
+                ],
             )
         ],
         education=[EducationItem(school="ĐH Thương mại", degree="Marketing", date_range="09/2018 - 06/2022")],
@@ -95,10 +106,15 @@ def test_generate_coaching_passes_ats_context_and_returns_schema() -> None:
     )
 
     assert "Google Analytics" in mock_llm.last_prompt
-    assert "layout_complexity:warn" in mock_llm.last_prompt
     assert "[điền số liệu]" in mock_llm.last_system
-    assert len(coaching.bullet_rewrites) == 1
-    assert "[điền số liệu]" in coaching.bullet_rewrites[0].improved_bullet
+    assert "STAR" in mock_llm.last_system
+    assert "Google XYZ" in mock_llm.last_system
+    assert set(CVCoachingResult.model_fields.keys()) == {"improved_summary", "bullet_rewrites"}
+    assert len(coaching.bullet_rewrites) == 2
+    assert coaching.bullet_rewrites[0].formula == "Google XYZ"
+    assert coaching.bullet_rewrites[1].formula == "STAR"
+    assert "[điền số liệu" in coaching.bullet_rewrites[0].improved_bullet
+    assert coaching.bullet_rewrites[0].metric_hint != ""
 
     md_out = format_coaching_markdown(
         file_name="cv_thu_ha.pdf",
@@ -108,8 +124,24 @@ def test_generate_coaching_passes_ats_context_and_returns_schema() -> None:
         parse_report=parse_report,
         coaching=coaching,
     )
-    assert "# Báo cáo Đánh giá CV theo Job Description" in md_out
+    assert "## 1. Điểm thành phần (Breakdown Score)" in md_out
+    assert "## 2. Đánh dấu lỗi từng dòng trên CV (Line-by-line Issues)" in md_out
+    assert "## 3. Gợi ý viết lại (AI Rewrite - STAR / Google XYZ)" in md_out
+    assert "Dự báo mức tăng điểm ATS theo từng hạng mục" in md_out
+    assert "Gợi ý viết lại đoạn Tóm tắt (Summary)" in md_out
+    assert "Gợi ý số liệu cần đo" in md_out
     assert "Google Analytics" in md_out
     assert "Bố cục 2 cột." in md_out
+
+    for removed in (
+        "Chuẩn bị cho vòng phỏng vấn",
+        "Hành động ưu tiên",
+        "Nhận định tổng quan",
+        "Điểm mạnh",
+        "Điểm yếu",
+        "Nhận xét Học vấn",
+    ):
+        assert removed not in md_out
+
     weird = re.findall(r"[\u2013\u2014\u2022\u2026\u2192\U0001F300-\U0001FAFF\u2600-\u27BF]", md_out)
     assert weird == []

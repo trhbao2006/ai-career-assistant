@@ -3,7 +3,7 @@
 import pytest
 from google.genai import types
 
-from core.llm_client import GeminiClient, MissingAPIKeyError, sanitize_prompt_text
+from core.llm_client import GeminiClient, LLMClientError, MissingAPIKeyError, sanitize_prompt_text
 from core.parsers import compute_text_hash, extract_jd_requirements, parse_resume_markdown
 from core.schemas import (
     CVCoachingResult,
@@ -115,3 +115,74 @@ def test_gemini_response_schemas_compatible_with_genai_sdk() -> None:
             response_schema=schema_cls,
         )
         assert cfg.response_schema is schema_cls
+
+
+def test_extract_jd_normalizes_parenthetical_bilingual_aliases() -> None:
+    class _ParenMockLLM:
+        last_used_model = "mock-gemini"
+
+        def generate_structured(self, prompt, system_instruction, response_schema, temperature=0.05):
+            return JobRequirements(
+                role="Backend Developer",
+                required_skills=["Bảo mật hệ thống (Security)", "Python (ưu tiên)"],
+                keywords=["Bảo mật hệ thống (Security)", "Python (ưu tiên)"],
+                skill_aliases=[],
+            )
+
+    jd_req = extract_jd_requirements(
+        "Tuyển Backend Developer thành thạo Bảo mật hệ thống (Security) và Python (ưu tiên).",
+        _ParenMockLLM(),
+    )
+    alias_by_canon = {entry.canonical: entry.aliases for entry in jd_req.skill_aliases}
+    assert "Bảo mật hệ thống (Security)" in alias_by_canon
+    assert "Bảo mật hệ thống" in alias_by_canon["Bảo mật hệ thống (Security)"]
+    assert "Security" in alias_by_canon["Bảo mật hệ thống (Security)"]
+
+    assert "Python (ưu tiên)" in alias_by_canon
+    assert "Python" in alias_by_canon["Python (ưu tiên)"]
+    assert "ưu tiên" not in alias_by_canon["Python (ưu tiên)"]
+
+
+def test_gemini_client_falls_back_on_503_and_formats_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = GeminiClient(api_key="test-key", retry_delay=0.0)
+
+    # Case 1: Model dau gap 503 UNAVAILABLE -> tu dong fallback sang model thu 2
+    called_models = []
+
+    class _DummyResp:
+        parsed = SkillAlias(canonical="Python", aliases=["Py"])
+        text = ""
+
+    def _mock_fallback(model, contents, config):
+        called_models.append(model)
+        if len(called_models) == 1:
+            raise RuntimeError("503 UNAVAILABLE high demand")
+        return _DummyResp()
+
+    monkeypatch.setattr(client._client.models, "generate_content", _mock_fallback)
+    out = client.generate_structured("prompt", "sys", SkillAlias)
+    assert out.canonical == "Python"
+    assert len(called_models) == 2
+    assert client.last_used_model == called_models[1]
+
+    # Case 2: Tat ca model deu 503 -> thong bao ro 503 UNAVAILABLE
+    def _mock_all_503(model, contents, config):
+        raise RuntimeError("503 UNAVAILABLE high demand")
+
+    monkeypatch.setattr(client._client.models, "generate_content", _mock_all_503)
+    with pytest.raises(LLMClientError) as exc_503:
+        client.generate_structured("prompt", "sys", SkillAlias)
+    assert "503 UNAVAILABLE" in str(exc_503.value)
+
+    # Case 3: Loi 403 API_KEY_INVALID -> dung ngay o luot goi dau tien
+    auth_calls = []
+
+    def _mock_auth_err(model, contents, config):
+        auth_calls.append(model)
+        raise RuntimeError("403 API_KEY_INVALID")
+
+    monkeypatch.setattr(client._client.models, "generate_content", _mock_auth_err)
+    with pytest.raises(LLMClientError) as exc_auth:
+        client.generate_structured("prompt", "sys", SkillAlias)
+    assert len(auth_calls) == 1
+    assert "GEMINI_API_KEY" in str(exc_auth.value)

@@ -3,6 +3,7 @@
 from core.ats_scorer import (
     evaluate_ats,
     evaluate_writing_quality,
+    extract_parenthetical_aliases,
     score_date_consistency,
     score_title_match,
     term_in_text,
@@ -117,7 +118,14 @@ def test_weight_redistribution_when_title_and_dates_unscorable() -> None:
     resume = ParsedResume(
         personal_info=PersonalInfo(name="C", email="c@example.com"),
         summary="Kế toán tổng hợp với Excel và Báo cáo tài chính.",
-        experience=[ExperienceItem(title="Kế toán", company="Cty Y", date_range="Đang làm", bullets=["Lập báo cáo tài chính bằng Excel hàng tháng."])],
+        experience=[
+            ExperienceItem(
+                title="Kế toán",
+                company="Cty Y",
+                date_range="Đang làm",
+                bullets=["Lập 12 báo cáo tài chính bằng Excel đúng hạn 100%."],
+            )
+        ],
         education=[EducationItem(school="ĐH Tài chính", degree="Kế toán", date_range="")],
         skills=["Excel"],
     )
@@ -180,3 +188,140 @@ def test_writing_quality_catches_weak_openers_and_first_person() -> None:
     assert "first_person" in issue_types
     assert "too_long" in issue_types
     assert report.score < 70.0
+
+
+def test_parenthetical_bilingual_skills_and_role_matching() -> None:
+    assert extract_parenthetical_aliases("Phát triển mã nguồn sạch (Clean Code)") == [
+        "Phát triển mã nguồn sạch",
+        "Clean Code",
+    ]
+    assert extract_parenthetical_aliases("Python (ưu tiên)") == ["Python"]
+    assert extract_parenthetical_aliases("Java (2024)") == ["Java"]
+
+    jd = JobRequirements(
+        role="Backend Developer (Fresher - Junior)",
+        required_skills=[
+            "Phát triển mã nguồn sạch (Clean Code)",
+            "Tối ưu hiệu năng (Performance Optimization)",
+            "Python (ưu tiên)",
+        ],
+        keywords=["Clean Code", "Tối ưu hiệu năng", "Python"],
+    )
+    resume = ParsedResume(
+        personal_info=PersonalInfo(name="Nam", headline="Backend Developer", email="nam@example.com"),
+        summary="Backend Developer chuyên Python và tối ưu hiệu năng API.",
+        experience=[
+            ExperienceItem(
+                title="Backend Developer",
+                company="TechCo",
+                date_range="01/2023 - Hiện tại",
+                bullets=[
+                    "Áp dụng Clean Code khi xây dựng 15 API bằng Python giúp giảm 30% độ trễ.",
+                    "Tối ưu hiệu năng truy vấn cơ sở dữ liệu phục vụ 2000 người dùng.",
+                ],
+            )
+        ],
+        education=[EducationItem(school="ĐH CNTT", degree="KTPM", date_range="09/2019 - 06/2023", details="GPA: 3.4/4.0")],
+        skills=["Python", "Clean Code", "Tối ưu hiệu năng"],
+    )
+
+    res = evaluate_ats(resume, jd)
+    assert res.sub_scores.title_match == 100.0
+    assert res.sub_scores.skills_coverage == 100.0
+    assert res.missing_required_skills == []
+    assert not term_in_text("Python (ưu tiên)", "Đã có bằng đại học ưu tiên", {"python (ưu tiên)": ["python"]})
+
+
+def test_writing_quality_checks_missing_metrics_summary_and_education() -> None:
+    jd = JobRequirements(
+        role="Backend Developer",
+        required_skills=["Node.js", "PostgreSQL"],
+        keywords=["Node.js", "PostgreSQL"],
+    )
+    resume = ParsedResume(
+        personal_info=PersonalInfo(name="An", headline="Backend Developer", email="an@example.com"),
+        summary="Tôi đang tìm kiếm một môi trường ổn định để phát triển bản thân.",
+        experience=[
+            ExperienceItem(
+                title="Backend Developer",
+                company="X",
+                date_range="01/2023 - 12/2023",
+                bullets=[
+                    "Xây dựng RESTful API xử lý 10.000 request/ngày với Node.js.",
+                    "Triển khai hệ thống phân quyền với JWT cho ứng dụng nội bộ.",
+                    "Làm việc theo quy trình Agile và quản lý task trên Trello.",
+                    "Thiết kế endpoint và tích hợp PostgreSQL cho dịch vụ quản lý kho.",
+                ],
+            )
+        ],
+        education=[
+            EducationItem(school="ĐH A", degree="CNTT", date_range="09/2019 - 06/2023", details=""),
+            EducationItem(
+                school="ĐH B",
+                degree="KTPM",
+                date_range="09/2020 - 06/2024",
+                details="Đồ án tốt nghiệp: Xây dựng hệ thống quản lý kho hàng bằng Node.js.",
+            ),
+        ],
+        skills=["Node.js", "PostgreSQL", "JWT"],
+    )
+
+    res = evaluate_ats(resume, jd)
+    report = res.writing_quality
+    issue_types = {i.issue_type for i in report.issues}
+
+    assert report.total_bullets == 4
+    assert report.quantified_bullets == 1
+    assert "missing_metric" in issue_types
+    assert "summary_first_person" in issue_types
+    assert "summary_generic" in issue_types
+    assert "summary_jd_mismatch" in issue_types
+    assert "education_missing_details" in issue_types
+    assert "education_missing_metric" in issue_types
+
+    missing_metric_hints = [i.suggestion for i in report.issues if i.issue_type == "missing_metric"]
+    assert any("vai trò" in h.casefold() or "phân quyền" in h.casefold() for h in missing_metric_hints)
+    assert any("sprint" in h.casefold() for h in missing_metric_hints)
+    assert any("1/4" in rec and "50%" in rec for rec in res.recommendations)
+
+
+def test_score_improvements_deterministic_gains_sum_to_gap() -> None:
+    jd = JobRequirements(
+        role="AI Engineer",
+        required_skills=["PyTorch", "LangChain", "RAG"],
+        preferred_skills=["Kubernetes"],
+        keywords=["AI Engineer", "PyTorch", "LangChain", "RAG", "LLM", "Kubernetes"],
+    )
+    resume = ParsedResume(
+        personal_info=PersonalInfo(name="Tran Van A", headline="Back-end developer", email="a@example.com"),
+        summary="Phát triển API bằng Node.js và MongoDB.",
+        experience=[
+            ExperienceItem(
+                title="Back-end developer",
+                company="CoreStack",
+                date_range="08/2021 - Nay",
+                bullets=[
+                    "Xây dựng RESTful API bằng Node.js và MongoDB.",
+                    "Thiết kế hệ thống phân quyền JWT cho ứng dụng nội bộ.",
+                ],
+            )
+        ],
+        education=[EducationItem(school="ĐH Đông Á", degree="KTPM", date_range="2015 - 2019")],
+        skills=["Node.js", "MongoDB", "PyTorch"],
+    )
+
+    res = evaluate_ats(resume, jd)
+    assert res.overall_score < 40.0
+    assert res.match_level == "Needs Improvement"
+    assert len(res.score_improvements) >= 4
+
+    gains = [item.estimated_gain for item in res.score_improvements]
+    assert gains == sorted(gains, reverse=True)
+    assert abs(sum(gains) - (100.0 - res.overall_score)) <= 0.5
+    assert res.sub_scores.writing_quality == res.writing_quality.score
+
+    # Kiem tra 3 nhom Breakdown va loi date_format khi ngay thang khong dong nhat
+    assert res.breakdown.jd_match_score is not None
+    assert res.breakdown.ats_score is not None
+    assert res.breakdown.content_score == res.writing_quality.score
+    assert any(i.issue_type == "date_format" for i in res.writing_quality.issues)

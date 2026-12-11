@@ -12,6 +12,7 @@ from streamlit.testing.v1 import AppTest
 from app import BUILTIN_SAMPLE_JDS, record_to_view_payload, run_cv_jd_evaluation
 from core.database import get_analysis_by_id, list_analyses
 from core.schemas import (
+    ATSScoreResult,
     BulletRewriteSuggestion,
     CVCoachingResult,
     EducationItem,
@@ -19,7 +20,6 @@ from core.schemas import (
     JobRequirements,
     ParsedResume,
     PersonalInfo,
-    PriorityAction,
     SkillAlias,
 )
 
@@ -68,27 +68,18 @@ class _MockE2ELLMClient:
             )
         if response_schema is CVCoachingResult:
             return CVCoachingResult(
-                verdict_summary="Ho so phu hop tot voi vi tri Backend Developer nho nen tang Python va PostgreSQL.",
-                strengths=["Co kinh nghiem thuc te voi FastAPI va PostgreSQL."],
-                weaknesses=["Chua the hien ro kinh nghiem Git va Unit Test trong mo ta du an."],
-                score_explanation="Diem ATS cao nho khop tu khoa cot loi va day du cau truc.",
-                priority_actions=[
-                    PriorityAction(
-                        category="Ky nang & Tu khoa",
-                        priority="Cao",
-                        action="Bo sung vi du su dung Git va Unit Test trong phan Kinh nghiem.",
-                    )
-                ],
+                improved_summary="Backend Developer voi kinh nghiem Node.js, FastAPI, PostgreSQL va Docker.",
                 bullet_rewrites=[
                     BulletRewriteSuggestion(
                         location="Kinh nghiem 1 (Back-end developer)",
+                        formula="Google XYZ",
                         original_bullet="Xay dung RESTful API voi FastAPI va PostgreSQL cho 5000 nguoi dung.",
-                        improved_bullet="Thiet ke va van hanh RESTful API bang FastAPI + PostgreSQL phuc vu 5000 nguoi dung, giam [dien so lieu]% thoi gian phan hoi.",
+                        improved_bullet="Thiet ke va van hanh RESTful API bang FastAPI + PostgreSQL phuc vu 5000 nguoi dung, giam [dien so lieu: % thoi gian phan hoi].",
+                        metric_hint="Ty le % giam thoi gian phan hoi API.",
                         target_keywords=["FastAPI", "PostgreSQL", "RESTful API"],
                         reason="Nhan manh hieu nang va ket qua do luong theo Google XYZ.",
                     )
                 ],
-                interview_focus_notes=["Chuan bi vi du ve toi uu truy van SQL va quy trinh CI/CD voi Git."],
             )
         raise AssertionError(f"Unexpected schema: {response_schema}")
 
@@ -201,6 +192,10 @@ def test_streamlit_app_renders_landing_and_result_view(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    default_db = Path("data/career_assistant.db")
+    existed_before = default_db.exists()
+    mtime_before = default_db.stat().st_mtime if existed_before else None
+
     isolated_db = tmp_path / "ui_test.db"
     monkeypatch.setattr("app.DEFAULT_DB_PATH", isolated_db)
     monkeypatch.setattr("core.database.DEFAULT_DB_PATH", isolated_db)
@@ -224,8 +219,67 @@ def test_streamlit_app_renders_landing_and_result_view(
     at.session_state["active_payload"] = result
     at.run()
     assert not at.exception
-    assert len(at.metric) >= 4
-    assert not Path("data/career_assistant.db").exists()
+    assert len(at.metric) >= 7
+
+    rendered_md = "\n".join(el.value for el in at.markdown)
+    assert "cv-preview-card" in rendered_md
+    for removed_text in (
+        "Chuẩn bị cho vòng phỏng vấn",
+        "Bảng hành động ưu tiên",
+        "Điểm mạnh thực tế",
+        "Xem CV đã chuyển sang Markdown",
+        "Xem JSON CV đã bóc tách",
+        "Xem JSON yêu cầu JD đã trích xuất",
+    ):
+        assert removed_text not in rendered_md
+
+    if not existed_before:
+        assert not default_db.exists()
+    else:
+        assert default_db.stat().st_mtime == mtime_before
+
+
+def test_legacy_saved_payload_backwards_compatible() -> None:
+    legacy_ats = {
+        "overall_score": 55.0,
+        "match_level": "Needs Improvement",
+        "sub_scores": {
+            "keyword_match": 40.0,
+            "skills_coverage": 50.0,
+            "title_match": 20.0,
+            "section_completeness": 100.0,
+            "date_consistency": 100.0,
+        },
+        "recommendations": ["Khuyến nghị cũ"],
+        "writing_quality": {"score": 85.0, "total_bullets": 4, "quantified_bullets": 1, "issues": []},
+    }
+    legacy_coaching = {
+        "verdict_summary": "Tổng quan cũ",
+        "strengths": ["Java"],
+        "weaknesses": ["Thiếu số liệu"],
+        "score_explanation": "Giải thích cũ",
+        "priority_actions": [{"category": "Kỹ năng & Từ khóa", "priority": "Cao", "action": "Bổ sung kỹ năng"}],
+        "bullet_rewrites": [
+            {
+                "location": "Dự án 1",
+                "original_bullet": "Viết API",
+                "improved_bullet": "Viết API đạt [điền số liệu]",
+                "target_keywords": ["API"],
+                "reason": "Thuyết phục hơn",
+            }
+        ],
+        "interview_focus_notes": ["Ôn System Design"],
+    }
+
+    ats_obj = ATSScoreResult.model_validate(legacy_ats)
+    coach_obj = CVCoachingResult.model_validate(legacy_coaching)
+    assert ats_obj.sub_scores.writing_quality is None
+    assert ats_obj.score_improvements == []
+    assert set(coach_obj.model_dump().keys()) == {"improved_summary", "bullet_rewrites"}
+    assert coach_obj.improved_summary == ""
+    assert len(coach_obj.bullet_rewrites) == 1
+    assert coach_obj.bullet_rewrites[0].metric_hint == ""
+    assert coach_obj.bullet_rewrites[0].formula == "Google XYZ"
 
 
 @pytest.mark.skipif(
@@ -243,7 +297,7 @@ def test_e2e_live_gemini_optional(tmp_path: Path) -> None:
     )
     assert res["ok"] is True, res.get("error")
     assert 0.0 < res["ats_result"]["overall_score"] <= 100.0
-    assert len(res["coaching"]["priority_actions"]) >= 1
+    assert set(res["coaching"].keys()) == {"improved_summary", "bullet_rewrites"}
     assert len(res["coaching"]["bullet_rewrites"]) >= 1
     print(
         f"\n[LIVE GEMINI] role={res['target_role']} | model={res['model_used']} | "
