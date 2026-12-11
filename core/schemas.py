@@ -1,7 +1,7 @@
 """Định nghĩa toàn bộ cấu trúc dữ liệu Pydantic dùng chung trong hệ thống v2."""
 
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PersonalInfo(BaseModel):
@@ -114,13 +114,33 @@ class WritingQualityReport(BaseModel):
 
 
 class ATSSubScores(BaseModel):
-    """Điểm thành phần theo 5 trụ cột chuẩn Resume Matcher (thang 0-100)."""
+    """Điểm thành phần theo 6 trụ cột ATS chuẩn Resume Matcher + Hành văn (thang 0-100)."""
 
     keyword_match: Optional[float] = None
     skills_coverage: Optional[float] = None
     title_match: Optional[float] = None
     section_completeness: Optional[float] = None
     date_consistency: Optional[float] = None
+    writing_quality: Optional[float] = None
+
+
+class BreakdownScores(BaseModel):
+    """3 nhóm điểm thành phần tổng hợp từ bộ chấm tất định (thang 0-100)."""
+
+    ats_score: Optional[float] = None
+    content_score: Optional[float] = None
+    jd_match_score: Optional[float] = None
+
+
+class ScoreImprovementItem(BaseModel):
+    """Một đề xuất cải thiện CV kèm mức tăng điểm ATS tổng dự kiến theo công thức tất định."""
+
+    category: str = Field(default="", description="Nhóm tiêu chí ATS")
+    title: str = Field(default="", description="Tiêu đề ngắn gọn của đề xuất")
+    detail: str = Field(default="", description="Hướng dẫn cụ thể cần chỉnh sửa trên CV")
+    estimated_gain: float = Field(default=0.0, description="Mức tăng điểm ATS tổng dự kiến (+điểm)")
+    current_subscore: Optional[float] = Field(default=None)
+    target_subscore: Optional[float] = Field(default=None)
 
 
 class ATSScoreResult(BaseModel):
@@ -129,6 +149,7 @@ class ATSScoreResult(BaseModel):
     overall_score: float = 0.0
     match_level: str = "Needs Improvement"
     sub_scores: ATSSubScores = Field(default_factory=ATSSubScores)
+    breakdown: BreakdownScores = Field(default_factory=BreakdownScores)
     matched_keywords: List[str] = Field(default_factory=list)
     missing_keywords: List[str] = Field(default_factory=list)
     matched_required_skills: List[str] = Field(default_factory=list)
@@ -137,34 +158,44 @@ class ATSScoreResult(BaseModel):
     unverified_skills: List[str] = Field(default_factory=list)
     unlisted_evidence_skills: List[str] = Field(default_factory=list)
     recommendations: List[str] = Field(default_factory=list)
+    score_improvements: List[ScoreImprovementItem] = Field(default_factory=list)
     writing_quality: WritingQualityReport = Field(default_factory=WritingQualityReport)
 
 
-class PriorityAction(BaseModel):
-    """Một hành động cải thiện CV có mức độ ưu tiên."""
-
-    category: str = Field(description="Nhóm: Kỹ năng & Từ khóa / Kinh nghiệm & Dự án / Trình bày ATS / Chức danh & Tóm tắt")
-    priority: str = Field(description="Mức ưu tiên: Cao / Trung bình / Khuyến khích")
-    action: str = Field(description="Hướng dẫn hành động cụ thể dựa trên thiếu hụt thực tế của CV")
-
-
 class BulletRewriteSuggestion(BaseModel):
-    """Gợi ý viết lại một câu mô tả yếu theo công thức Google XYZ (không bịa dữ liệu)."""
+    """Gợi ý viết lại một câu mô tả yếu theo công thức STAR hoặc Google XYZ (không bịa dữ liệu)."""
 
     location: str = Field(description="Vị trí dòng mô tả trong CV (ví dụ: Kinh nghiệm 1 / Dự án 1)")
+    formula: str = Field(
+        default="Google XYZ",
+        description="Công thức áp dụng: 'Google XYZ' hoặc 'STAR'",
+    )
     original_bullet: str = Field(description="Câu mô tả gốc trích nguyên văn từ CV")
-    improved_bullet: str = Field(description="Câu gợi ý viết lại theo Google XYZ, dùng [điền số liệu] nếu CV gốc thiếu số")
+    improved_bullet: str = Field(
+        description=(
+            "Câu gợi ý viết lại theo công thức STAR hoặc Google XYZ "
+            "(Đã đạt được [X] đo lường bằng [Y], thông qua việc làm [Z]); nếu CV gốc thiếu số liệu, "
+            "dùng placeholder gắn ngữ cảnh như [điền số liệu: số lượng API] hoặc [điền số liệu: % thời gian giảm]"
+        )
+    )
+    metric_hint: str = Field(
+        default="",
+        description="Gợi ý cụ thể loại số liệu cần đo cho câu này (ví dụ: số API, tỷ lệ % test coverage, số người dùng)",
+    )
     target_keywords: List[str] = Field(default_factory=list, description="Từ khóa từ JD được lồng ghép tự nhiên")
-    reason: str = Field(description="Lý do cách viết mới thuyết phục hơn với ATS và nhà tuyển dụng")
+    reason: str = Field(description="Lý do cách viết mới thuyết phục hơn với nhà tuyển dụng và ATS")
 
 
 class CVCoachingResult(BaseModel):
-    """Báo cáo đánh giá và gợi ý cải thiện CV từ AI cố vấn (không tự ý sửa đè CV)."""
+    """Kết quả Lớp 3 (AI Rewrite): chỉ gồm gợi ý viết lại câu mô tả yếu và viết lại đoạn Tóm tắt."""
 
-    verdict_summary: str = Field(description="Nhận định tổng quan ngắn gọn về độ phù hợp giữa CV và JD")
-    strengths: List[str] = Field(default_factory=list, description="Các điểm mạnh thực tế của CV so với JD")
-    weaknesses: List[str] = Field(default_factory=list, description="Các lỗ hổng hoặc điểm yếu khiến điểm ATS chưa cao")
-    score_explanation: str = Field(description="Giải thích rõ ràng lý do CV đạt mức điểm ATS hiện tại theo từng thành phần")
-    priority_actions: List[PriorityAction] = Field(default_factory=list, description="3-5 hành động ưu tiên cần chỉnh sửa")
-    bullet_rewrites: List[BulletRewriteSuggestion] = Field(default_factory=list, description="3-5 gợi ý viết lại câu mô tả yếu nhất")
-    interview_focus_notes: List[str] = Field(default_factory=list, description="3-4 điểm cần chuẩn bị kỹ khi phỏng vấn cho phần kỹ năng còn thiếu")
+    model_config = ConfigDict(extra="ignore")
+
+    improved_summary: str = Field(
+        default="",
+        description="Gợi ý viết lại đoạn Tóm tắt 2-3 câu bám sát JD từ dữ liệu thật của CV (không bịa kinh nghiệm)",
+    )
+    bullet_rewrites: List[BulletRewriteSuggestion] = Field(
+        default_factory=list,
+        description="3-5 gợi ý viết lại câu mô tả yếu hoặc thiếu số liệu nhất theo công thức STAR hoặc Google XYZ",
+    )

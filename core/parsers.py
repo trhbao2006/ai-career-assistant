@@ -2,8 +2,9 @@
 
 import hashlib
 import re
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from core.ats_scorer import extract_parenthetical_aliases
 from core.llm_client import sanitize_prompt_text
 from core.schemas import JobRequirements, ParsedResume, SkillAlias
 
@@ -30,7 +31,12 @@ _JD_SYSTEM_PROMPT = (
     "3. Liệt kê tối đa 25 cụm từ khóa cốt lõi quan trọng nhất của JD vào keywords (không viết cả câu dài).\n"
     "4. Với các kỹ năng viết tắt hoặc có tên song ngữ Anh-Việt phổ biến trong JD "
     "(ví dụ PostgreSQL -> Postgres, Phân tích dữ liệu -> Data Analysis, Excel nâng cao -> Microsoft Excel), "
-    "bổ sung ánh xạ vào skill_aliases để đối chiếu công bằng."
+    "bổ sung ánh xạ vào skill_aliases để đối chiếu công bằng.\n"
+    "5. Mỗi mục trong required_skills, preferred_skills và keywords phải là một thuật ngữ độc lập ngắn gọn (1-4 từ). "
+    "KHÔNG gộp hai ngôn ngữ trong ngoặc vào cùng một chuỗi như \"Phát triển mã nguồn sạch (Clean Code)\" "
+    "(hãy ghi \"Clean Code\" vào skills và đưa \"Phát triển mã nguồn sạch\" hoặc \"mã nguồn sạch\" vào skill_aliases). "
+    "KHÔNG gộp 2 kỹ năng riêng bằng dấu & hoặc / (hãy tách riêng \"Napas\" và \"Citad\"). "
+    "KHÔNG đưa tên công ty hoặc danh sách cấp bậc chung chung (Intern, Fresher, Junior, Senior) vào keywords kỹ thuật trừ khi gắn trực tiếp với yêu cầu vị trí."
 )
 
 
@@ -97,6 +103,42 @@ def parse_resume_markdown(
     return parsed
 
 
+def _normalize_parenthetical_terms(jd_req: JobRequirements) -> JobRequirements:
+    """Tách thuật ngữ dạng 'Cụm từ (Alias)' trong JD thành SkillAlias để tránh trượt đối chiếu oan."""
+    alias_groups: Dict[str, Tuple[str, List[str]]] = {}
+
+    def _register(canonical: str, aliases: List[str]) -> None:
+        canon_clean = re.sub(r"\s+", " ", (canonical or "").strip())
+        if not canon_clean:
+            return
+        key = canon_clean.casefold()
+        if key not in alias_groups:
+            alias_groups[key] = (canon_clean, [])
+        existing_canon, existing_aliases = alias_groups[key]
+        seen = {existing_canon.casefold()} | {a.casefold() for a in existing_aliases}
+        for raw_alias in aliases:
+            val = re.sub(r"\s+", " ", (raw_alias or "").strip())
+            if not val or val.casefold() in seen:
+                continue
+            seen.add(val.casefold())
+            existing_aliases.append(val)
+
+    for entry in jd_req.skill_aliases:
+        _register(entry.canonical, entry.aliases)
+
+    for term in jd_req.required_skills + jd_req.preferred_skills + jd_req.keywords:
+        paren_aliases = extract_parenthetical_aliases(term)
+        if paren_aliases:
+            _register(term, paren_aliases)
+
+    jd_req.skill_aliases = [
+        SkillAlias(canonical=canon, aliases=als)
+        for canon, als in alias_groups.values()
+        if canon and als
+    ]
+    return jd_req
+
+
 def extract_jd_requirements(
     jd_text: str,
     llm_client: Any,
@@ -110,11 +152,11 @@ def extract_jd_requirements(
             f"Nội dung Job Description (JD) quá ngắn hoặc bị bỏ trống (cần tối thiểu {MIN_JD_CHARS} ký tự)."
         )
 
-    cache_key = f"jd_v2:{compute_text_hash(raw_jd)}"
+    cache_key = f"jd_v3:{compute_text_hash(raw_jd)}"
     if cache_get is not None:
         cached = cache_get(cache_key)
         if cached:
-            return JobRequirements.model_validate(cached)
+            return _normalize_parenthetical_terms(JobRequirements.model_validate(cached))
 
     safe_jd = sanitize_prompt_text(raw_jd, max_chars=12000)
     prompt = (
@@ -140,6 +182,7 @@ def extract_jd_requirements(
         if canonical and aliases:
             cleaned_aliases.append(SkillAlias(canonical=canonical, aliases=aliases))
     jd_req.skill_aliases = cleaned_aliases
+    jd_req = _normalize_parenthetical_terms(jd_req)
 
     if cache_set is not None:
         model_used = str(getattr(llm_client, "last_used_model", "") or "")

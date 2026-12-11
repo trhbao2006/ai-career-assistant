@@ -7,7 +7,8 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
-from core.ats_scorer import evaluate_ats
+from core.ats_scorer import compute_breakdown_scores, evaluate_ats
+from core.cv_highlighter import build_cv_highlight_report, render_cv_highlight_html
 from core.database import (
     AnalysisRecord,
     DEFAULT_DB_PATH,
@@ -22,7 +23,15 @@ from core.intake import extract_cv
 from core.llm_advisor import format_coaching_markdown, generate_cv_coaching
 from core.llm_client import GeminiClient, LLMClientError, MissingAPIKeyError, has_configured_api_key
 from core.parsers import MIN_JD_CHARS, extract_jd_requirements, parse_resume_markdown
-from core.schemas import ATSParseReport, ATSScoreResult, CVCoachingResult, JobRequirements, ParsedResume
+from core.schemas import (
+    ATSParseReport,
+    ATSScoreResult,
+    ATSSubScores,
+    CVCoachingResult,
+    JobRequirements,
+    ParsedResume,
+    WritingQualityReport,
+)
 
 SAMPLE_JDS_JSON_PATH = Path("dataset/linkedin_jds/sample_jds_by_domain.json")
 
@@ -204,6 +213,12 @@ def record_to_view_payload(rec: AnalysisRecord) -> Dict[str, Any]:
     parsed_resume = ParsedResume.model_validate(rec.parsed_resume)
     jd_requirements = JobRequirements.model_validate(rec.jd_requirements)
     ats_result = ATSScoreResult.model_validate(rec.ats_result)
+    bd = ats_result.breakdown
+    if bd.ats_score is None and bd.content_score is None and bd.jd_match_score is None:
+        ats_result.breakdown = compute_breakdown_scores(
+            ats_result.sub_scores,
+            ats_result.writing_quality,
+        )
     parse_report = ATSParseReport.model_validate(rec.parse_report)
     coaching = CVCoachingResult.model_validate(rec.coaching)
 
@@ -226,11 +241,11 @@ def record_to_view_payload(rec: AnalysisRecord) -> Dict[str, Any]:
         "model_used": rec.model_used,
         "jd_text": rec.jd_text,
         "markdown_resume": rec.markdown_resume,
-        "parsed_resume": rec.parsed_resume,
-        "jd_requirements": rec.jd_requirements,
-        "ats_result": rec.ats_result,
-        "parse_report": rec.parse_report,
-        "coaching": rec.coaching,
+        "parsed_resume": parsed_resume.model_dump(),
+        "jd_requirements": jd_requirements.model_dump(),
+        "ats_result": ats_result.model_dump(),
+        "parse_report": parse_report.model_dump(),
+        "coaching": coaching.model_dump(),
         "report_markdown": report_md,
         "created_at": rec.created_at,
     }
@@ -245,28 +260,67 @@ def _format_subscore_val(val: Optional[float]) -> float:
     return float(val) if val is not None else 0.0
 
 
-def _render_ats_and_jd_tab(payload: Dict[str, Any]) -> None:
+def _resolve_breakdown_dict(ats: Dict[str, Any]) -> Dict[str, Optional[float]]:
+    bd = ats.get("breakdown") or {}
+    jd_val = bd.get("jd_match_score")
+    ats_val = bd.get("ats_score")
+    content_val = bd.get("content_score")
+    if jd_val is None and ats_val is None and content_val is None:
+        sub = ATSSubScores.model_validate(ats.get("sub_scores") or {})
+        writing = WritingQualityReport.model_validate(ats.get("writing_quality") or {})
+        computed = compute_breakdown_scores(sub, writing)
+        return {
+            "jd_match_score": computed.jd_match_score,
+            "ats_score": computed.ats_score,
+            "content_score": computed.content_score,
+        }
+    return {
+        "jd_match_score": jd_val,
+        "ats_score": ats_val,
+        "content_score": content_val,
+    }
+
+
+def _render_breakdown_tab(payload: Dict[str, Any]) -> None:
     ats = payload.get("ats_result") or {}
     sub = ats.get("sub_scores") or {}
     parse_report = payload.get("parse_report") or {}
     writing = ats.get("writing_quality") or {}
+    bd = _resolve_breakdown_dict(ats)
 
-    st.subheader("Biểu đồ điểm ATS theo 5 thành phần (Chuẩn Resume Matcher)")
-    rows: List[Dict[str, Any]] = [
-        {"Thành phần": "1. Khớp từ khóa (40%)", "Điểm": _format_subscore_val(sub.get("keyword_match"))},
-        {"Thành phần": "2. Độ phủ kỹ năng (20%)", "Điểm": _format_subscore_val(sub.get("skills_coverage"))},
-        {"Thành phần": "3. Khớp chức danh (15%)", "Điểm": _format_subscore_val(sub.get("title_match"))},
-        {"Thành phần": "4. Đầy đủ cấu trúc (15%)", "Điểm": _format_subscore_val(sub.get("section_completeness"))},
-        {"Thành phần": "5. Đồng nhất ngày tháng (10%)", "Điểm": _format_subscore_val(sub.get("date_consistency"))},
-    ]
-    chart_df = pd.DataFrame(rows)
-    st.bar_chart(chart_df.set_index("Thành phần")["Điểm"])
+    writing_sub_val = sub.get("writing_quality")
+    if writing_sub_val is None and int(writing.get("total_bullets", 0) or 0) > 0:
+        writing_sub_val = writing.get("score")
+
+    c_group, c_detail = st.columns(2)
+    with c_group:
+        st.subheader("3 nhóm điểm thành phần")
+        group_rows: List[Dict[str, Any]] = [
+            {"Nhóm": "1. Khớp JD (75%)", "Điểm": _format_subscore_val(bd.get("jd_match_score"))},
+            {"Nhóm": "2. Tương thích ATS (15%)", "Điểm": _format_subscore_val(bd.get("ats_score"))},
+            {"Nhóm": "3. Nội dung & Hành văn (10%)", "Điểm": _format_subscore_val(bd.get("content_score"))},
+        ]
+        st.bar_chart(pd.DataFrame(group_rows).set_index("Nhóm")["Điểm"])
+
+    with c_detail:
+        st.subheader("Chi tiết 6 trụ cột")
+        detail_rows: List[Dict[str, Any]] = [
+            {"Thành phần": "1. Khớp từ khóa (40%)", "Điểm": _format_subscore_val(sub.get("keyword_match"))},
+            {"Thành phần": "2. Độ phủ kỹ năng (20%)", "Điểm": _format_subscore_val(sub.get("skills_coverage"))},
+            {"Thành phần": "3. Khớp chức danh (15%)", "Điểm": _format_subscore_val(sub.get("title_match"))},
+            {"Thành phần": "4. Đầy đủ cấu trúc (10%)", "Điểm": _format_subscore_val(sub.get("section_completeness"))},
+            {"Thành phần": "5. Đồng nhất ngày tháng (5%)", "Điểm": _format_subscore_val(sub.get("date_consistency"))},
+            {"Thành phần": "6. Hành văn & Số liệu (10%)", "Điểm": _format_subscore_val(writing_sub_val)},
+        ]
+        st.bar_chart(pd.DataFrame(detail_rows).set_index("Thành phần")["Điểm"])
 
     unscored_notes = []
     if sub.get("title_match") is None:
         unscored_notes.append("Khớp chức danh (JD chưa ghi rõ chức danh)")
     if sub.get("date_consistency") is None:
         unscored_notes.append("Đồng nhất ngày tháng (CV có ít hơn 2 mốc thời gian)")
+    if sub.get("writing_quality") is None and int(writing.get("total_bullets", 0) or 0) == 0:
+        unscored_notes.append("Hành văn & Số liệu (CV chưa có gạch đầu dòng kinh nghiệm/dự án)")
     if unscored_notes:
         st.caption("Mục không đủ dữ liệu để chấm đã được tự phân bổ lại trọng số: " + "; ".join(unscored_notes))
 
@@ -306,137 +360,105 @@ def _render_ats_and_jd_tab(payload: Dict[str, Any]) -> None:
                 + ", ".join(unverified)
             )
 
-    recs = ats.get("recommendations") or []
-    if recs:
-        st.markdown("#### Khuyến nghị kỹ thuật từ bộ chấm ATS")
-        for r in recs:
-            st.markdown(f"- {r}")
+    improvements = ats.get("score_improvements") or []
+    if improvements:
+        st.markdown("#### Lộ trình cải thiện & Dự báo mức tăng điểm ATS (+điểm)")
+        imp_rows = [
+            {
+                "Hạng mục": f"{imp.get('category', '')} - {imp.get('title', '')}",
+                "Tăng dự kiến": (
+                    f"+{float(imp.get('estimated_gain', 0.0)):.1f} điểm"
+                    if float(imp.get("estimated_gain", 0.0) or 0.0) > 0
+                    else "Khuyến nghị"
+                ),
+                "Chi tiết": imp.get("detail", ""),
+            }
+            for imp in improvements
+        ]
+        st.dataframe(pd.DataFrame(imp_rows), use_container_width=True, hide_index=True)
+    else:
+        recs = ats.get("recommendations") or []
+        if recs:
+            st.markdown("#### Khuyến nghị kỹ thuật từ bộ chấm ATS")
+            for r in recs:
+                st.markdown(f"- {r}")
 
     st.divider()
-    c_parse, c_write = st.columns(2)
-    with c_parse:
-        st.markdown("#### Kiểm tra khả năng đọc tài liệu (ATS Parse Check)")
-        checks = parse_report.get("checks") or []
-        if checks:
-            chk_df = pd.DataFrame(checks).rename(
-                columns={"check_id": "Tiêu chí", "status": "Trạng thái", "message": "Chi tiết"}
-            )
-            st.dataframe(chk_df, use_container_width=True, hide_index=True)
-
-    with c_write:
-        st.markdown("#### Đánh giá chất lượng hành văn")
-        st.caption(
-            f"Số câu mô tả: {writing.get('total_bullets', 0)} | "
-            f"Có số liệu định lượng: {writing.get('quantified_bullets', 0)} | "
-            f"Điểm hành văn: {float(writing.get('score', 0.0)):.1f}/100"
+    st.markdown("#### Kiểm tra khả năng đọc tài liệu (ATS Parse Check)")
+    checks = parse_report.get("checks") or []
+    if checks:
+        chk_df = pd.DataFrame(checks).rename(
+            columns={"check_id": "Tiêu chí", "status": "Trạng thái", "message": "Chi tiết"}
         )
-        issues = writing.get("issues") or []
-        if issues:
-            for iss in issues[:6]:
-                st.markdown(
-                    f"- **[{iss.get('location', '')} - {iss.get('issue_type', '')}]** "
-                    f"{iss.get('excerpt', '')} -> *{iss.get('suggestion', '')}*"
-                )
-        else:
-            st.success("Không phát hiện lỗi mở đầu thụ động hay ngôi thứ nhất trong các câu mô tả.")
+        st.dataframe(chk_df, use_container_width=True, hide_index=True)
 
 
-def _render_coaching_tab(payload: Dict[str, Any]) -> None:
+def _render_highlight_tab(payload: Dict[str, Any]) -> None:
+    ats = payload.get("ats_result") or {}
+    writing_data = ats.get("writing_quality") or {}
+    parse_data = payload.get("parse_report") or {}
+    resume_data = payload.get("parsed_resume") or {}
+
+    parsed_resume = ParsedResume.model_validate(resume_data)
+    writing_report = WritingQualityReport.model_validate(writing_data)
+    parse_report = ATSParseReport.model_validate(parse_data) if parse_data else None
+    highlight_report = build_cv_highlight_report(parsed_resume, writing_report, parse_report)
+
+    st.subheader("Đánh dấu lỗi trực tiếp trên bản xem trước CV")
+    counts = highlight_report.category_counts
+    h1, h2, h3 = st.columns(3)
+    h1.metric("Câu quá dài (>40 từ)", counts.get("too_long", 0))
+    h2.metric("Thiếu số liệu", counts.get("missing_metric", 0))
+    h3.metric("Sai định dạng / Hành văn", counts.get("format_issue", 0))
+
+    total_b = writing_report.total_bullets
+    quant_b = writing_report.quantified_bullets
+    pct_b = (quant_b / total_b * 100.0) if total_b > 0 else 0.0
+    st.caption(
+        f"Số câu mô tả có số liệu định lượng: {quant_b}/{total_b} ({pct_b:.0f}%, mục tiêu >= 50%) | "
+        f"Điểm Nội dung: {writing_report.score:.1f}/100"
+    )
+
+    preview_html = render_cv_highlight_html(highlight_report)
+    st.markdown(preview_html, unsafe_allow_html=True)
+
+
+def _render_rewrite_tab(payload: Dict[str, Any]) -> None:
     coaching = payload.get("coaching") or {}
 
-    st.subheader("Đánh giá & Gợi ý cải thiện từ AI Cố vấn")
-    if coaching.get("verdict_summary"):
-        st.info(coaching["verdict_summary"])
-    if coaching.get("score_explanation"):
-        st.write(coaching["score_explanation"])
+    st.subheader("Gợi ý viết lại chuẩn STAR / Google XYZ (AI Rewrite)")
+    st.caption(
+        "Các đề xuất chỉ sắp xếp lại và bổ sung khung công thức chuẩn từ dữ liệu thật của CV, "
+        "tuyệt đối không tự bịa số liệu hoặc kinh nghiệm."
+    )
 
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown("#### Điểm mạnh thực tế")
-        for s in coaching.get("strengths") or []:
-            st.markdown(f"- {s}")
-    with c2:
-        st.markdown("#### Điểm yếu & Khoảng trống cần bù")
-        for w in coaching.get("weaknesses") or []:
-            st.markdown(f"- {w}")
-
-    actions = coaching.get("priority_actions") or []
-    if actions:
-        st.markdown("#### Bảng hành động ưu tiên")
-        act_df = pd.DataFrame(actions).rename(
-            columns={"category": "Nhóm", "priority": "Ưu tiên", "action": "Hành động cụ thể"}
-        )
-        st.dataframe(act_df, use_container_width=True, hide_index=True)
+    improved_summary = (coaching.get("improved_summary") or "").strip()
+    if improved_summary:
+        with st.container(border=True):
+            st.markdown("#### Gợi ý viết lại đoạn Tóm tắt (Summary)")
+            st.code(improved_summary, language=None)
 
     rewrites = coaching.get("bullet_rewrites") or []
     if rewrites:
-        st.markdown("#### Gợi ý viết lại mô tả kinh nghiệm / dự án (Google XYZ)")
+        st.markdown("#### Gợi ý viết lại các gạch đầu dòng yếu / thiếu số liệu")
         for idx, item in enumerate(rewrites, 1):
+            formula_tag = (item.get("formula") or "Google XYZ").strip()
             with st.container(border=True):
-                st.markdown(f"**Gợi ý {idx} - {item.get('location', '')}**")
+                st.markdown(f"**Gợi ý {idx} [{formula_tag}] - {item.get('location', '')}**")
                 st.markdown(f"*Câu gốc:* {item.get('original_bullet', '')}")
                 st.code(item.get("improved_bullet", ""), language=None)
+                if item.get("metric_hint"):
+                    st.markdown(f"**Gợi ý số liệu cần đo:** {item['metric_hint']}")
                 kws = ", ".join(item.get("target_keywords") or []) or "-"
                 st.caption(f"Từ khóa mục tiêu: {kws} | Lý do: {item.get('reason', '')}")
-
-    notes = coaching.get("interview_focus_notes") or []
-    if notes:
-        st.markdown("#### Chuẩn bị cho vòng phỏng vấn")
-        for n in notes:
-            st.markdown(f"- {n}")
-
-
-def _render_export_tab(payload: Dict[str, Any]) -> None:
-    st.subheader("Xuất báo cáo & Kiểm tra dữ liệu bóc tách")
-    stem = Path(payload.get("file_name") or "cv").stem
-    rec_key = payload.get("record_id") or "latest"
-
-    c1, c2 = st.columns(2)
-    c1.download_button(
-        label="Tải báo cáo đánh giá (.md)",
-        data=(payload.get("report_markdown") or "").encode("utf-8"),
-        file_name=f"{stem}_danh_gia_cv.md",
-        mime="text/markdown",
-        use_container_width=True,
-        key=f"dl_report_md_{rec_key}",
-    )
-    export_json = json.dumps(
-        {
-            "file_name": payload.get("file_name"),
-            "candidate_name": payload.get("candidate_name"),
-            "target_role": payload.get("target_role"),
-            "ats_result": payload.get("ats_result"),
-            "coaching": payload.get("coaching"),
-            "parsed_resume": payload.get("parsed_resume"),
-            "jd_requirements": payload.get("jd_requirements"),
-        },
-        ensure_ascii=False,
-        indent=2,
-    )
-    c2.download_button(
-        label="Tải kết quả đầy đủ (.json)",
-        data=export_json.encode("utf-8"),
-        file_name=f"{stem}_danh_gia_cv.json",
-        mime="application/json",
-        use_container_width=True,
-        key=f"dl_report_json_{rec_key}",
-    )
-
-    with st.expander("Xem CV đã chuyển sang Markdown"):
-        st.code(payload.get("markdown_resume") or "", language="markdown")
-
-    with st.expander("Xem JSON CV đã bóc tách (ParsedResume)"):
-        st.json(payload.get("parsed_resume") or {})
-
-    with st.expander("Xem JSON yêu cầu JD đã trích xuất (JobRequirements)"):
-        st.json(payload.get("jd_requirements") or {})
+    elif not improved_summary:
+        st.success("Không phát hiện câu mô tả yếu hoặc đoạn Tóm tắt cần viết lại thêm.")
 
 
 def _render_result_view(payload: Dict[str, Any]) -> None:
     ats = payload.get("ats_result") or {}
-    sub = ats.get("sub_scores") or {}
-    writing = ats.get("writing_quality") or {}
     parse_report = payload.get("parse_report") or {}
+    bd = _resolve_breakdown_dict(ats)
 
     meta_parts = [
         f"**Ứng viên:** {payload.get('candidate_name') or '-'}",
@@ -449,12 +471,52 @@ def _render_result_view(payload: Dict[str, Any]) -> None:
         meta_parts.append(f"**Lưu lúc:** {payload['created_at']}")
     st.markdown(" | ".join(meta_parts))
 
+    jd_val = bd.get("jd_match_score")
+    ats_val = bd.get("ats_score")
+    content_val = bd.get("content_score")
+
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Điểm ATS tổng", f"{float(ats.get('overall_score', 0.0)):.1f} / 100")
-    m2.metric("Xếp loại", str(ats.get("match_level") or "-"))
-    kw_val = sub.get("keyword_match")
-    m3.metric("Khớp từ khóa JD", f"{float(kw_val):.1f}%" if kw_val is not None else "-")
-    m4.metric("Hành văn CV", f"{float(writing.get('score', 0.0)):.1f} / 100")
+    m1.metric(
+        "Điểm tổng hợp",
+        f"{float(ats.get('overall_score', 0.0)):.1f} / 100",
+        delta=str(ats.get("match_level") or "-"),
+        delta_color="off",
+    )
+    m2.metric("Điểm Khớp JD (75%)", f"{float(jd_val):.1f} / 100" if jd_val is not None else "-")
+    m3.metric("Điểm ATS (15%)", f"{float(ats_val):.1f} / 100" if ats_val is not None else "-")
+    m4.metric("Điểm Nội dung (10%)", f"{float(content_val):.1f} / 100" if content_val is not None else "-")
+
+    stem = Path(payload.get("file_name") or "cv").stem
+    rec_key = payload.get("record_id") or "latest"
+    dl_c1, dl_c2 = st.columns(2)
+    dl_c1.download_button(
+        label="Tải báo cáo 3 lớp (.md)",
+        data=(payload.get("report_markdown") or "").encode("utf-8"),
+        file_name=f"{stem}_danh_gia_cv.md",
+        mime="text/markdown",
+        use_container_width=True,
+        key=f"dl_report_md_{rec_key}",
+    )
+    export_json = json.dumps(
+        {
+            "file_name": payload.get("file_name"),
+            "candidate_name": payload.get("candidate_name"),
+            "target_role": payload.get("target_role"),
+            "ats_result": payload.get("ats_result"),
+            "parse_report": payload.get("parse_report"),
+            "coaching": payload.get("coaching"),
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+    dl_c2.download_button(
+        label="Tải kết quả (.json)",
+        data=export_json.encode("utf-8"),
+        file_name=f"{stem}_danh_gia_cv.json",
+        mime="application/json",
+        use_container_width=True,
+        key=f"dl_report_json_{rec_key}",
+    )
 
     warn_checks = [
         c for c in (parse_report.get("checks") or [])
@@ -466,16 +528,16 @@ def _render_result_view(payload: Dict[str, Any]) -> None:
         )
 
     tab1, tab2, tab3 = st.tabs([
-        "1. Điểm ATS & Đối chiếu JD",
-        "2. Đánh giá & Gợi ý AI Coach",
-        "3. Dữ liệu bóc tách & Xuất báo cáo",
+        "1. Điểm thành phần (Breakdown)",
+        "2. Đánh dấu lỗi trên CV (Highlight)",
+        "3. Gợi ý viết lại (AI Rewrite)",
     ])
     with tab1:
-        _render_ats_and_jd_tab(payload)
+        _render_breakdown_tab(payload)
     with tab2:
-        _render_coaching_tab(payload)
+        _render_highlight_tab(payload)
     with tab3:
-        _render_export_tab(payload)
+        _render_rewrite_tab(payload)
 
 
 def main() -> None:
@@ -584,9 +646,10 @@ def main() -> None:
             "1. Đảm bảo đã có `GEMINI_API_KEY` (trong tệp `.env` hoặc nhập trực tiếp ở thanh bên trái).\n"
             "2. Tải lên tệp **CV (.pdf hoặc .docx)** thuộc bất kỳ ngành nghề nào.\n"
             "3. Dán **Job Description (JD)** mục tiêu hoặc chọn nhanh một **JD mẫu đa ngành**.\n"
-            "4. Bấm **Đánh giá CV theo JD** để nhận:\n"
-            "   - **Điểm ATS 5 thành phần (thang 100)** kiểu Resume Matcher, phát hiện từ khóa thiếu, Keyword Stuffing và lỗi đọc PDF.\n"
-            "   - **Nhận xét & Gợi ý cải thiện Google XYZ** dựa trên dữ liệu thực tế của CV (không tự ý bịa hay sửa đè CV)."
+            "4. Bấm **Đánh giá CV theo JD** để nhận đúng **3 lớp phản hồi**:\n"
+            "   - **Lớp 1 - Điểm thành phần (Breakdown Score):** Tách rõ điểm Khớp JD, điểm ATS và điểm Nội dung kèm lộ trình dự báo `+điểm`.\n"
+            "   - **Lớp 2 - Đánh dấu lỗi trên CV (Highlight):** Bôi màu trực tiếp trên bản xem trước CV các câu quá dài, thiếu số liệu hoặc sai định dạng.\n"
+            "   - **Lớp 3 - Gợi ý viết lại (AI Rewrite):** Đề xuất viết lại Tóm tắt và các câu mô tả yếu theo công thức STAR / Google XYZ."
         )
 
 
