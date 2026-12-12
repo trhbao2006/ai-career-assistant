@@ -1,72 +1,42 @@
-# AI Career Assistant — Project Architecture & Status
+# Ngữ cảnh Dự án & Kiến trúc - AI Career Assistant (v2)
 
-Bản tóm tắt toàn bộ kiến trúc, quyết định kỹ thuật và trạng thái mã nguồn hiện tại của dự án **AI Career Assistant**.
+Tệp này lưu ngữ cảnh kỹ thuật ngắn gọn để bất kỳ phiên làm việc nào cũng nắm đúng thiết kế hiện tại của dự án mà không cần đọc lại toàn bộ mã nguồn.
 
----
+## 1. Mục tiêu & Nguyên tắc vận hành (v2)
 
-## 1. Tổng quan & Định hướng Kiến trúc
-- **Mục tiêu**: Hệ thống phân tích CV, tính điểm ATS, chỉ ra lỗ hổng kỹ năng (Skill Gap), tư vấn nâng cấp kiến trúc đồ án và viết lại mô tả dự án chuẩn ATS (Before vs. After theo chuẩn Google XYZ) cho sinh viên/ứng viên.
-- **Mở rộng phạm vi (Scope Expansion)**:
-  - **Hướng 1 (Lõi)**: Trợ lý CV theo nhóm ngành (**Kinh tế, Y tế, Giáo dục, IT**), kết hợp bộ nhận diện ngành và taxonomy kỹ năng trích từ dữ liệu thực tế.
-  - **Hướng 3 (Mở rộng)**: Tư vấn chuyển ngành sang vị trí công nghệ ít code / IT-lite (Business Analyst, Data Analyst, QA/QC Tester...).
-- **Phương pháp tiếp cận**: **Hybrid (Rule-based + Generative AI + Data-Driven Benchmark)**:
-  - **Chặng 1–4**: Dùng Rule-based / Heuristics / Regex để đảm bảo tính tất định (Deterministic), tốc độ cực nhanh (< 50ms) và giải trình được (Explainability).
-  - **Tầng dữ liệu chuẩn đối sánh (`dataset/`, không đưa lên GitHub)**: Đã hợp nhất & làm sạch từ 4 dataset gốc thành 3 nhóm phục vụ 3 vai trò riêng biệt (xem `dataset/README.md` và `dataset/dataset_manifest.json`).
-  - **Chặng 5**: Tích hợp Google Gemini API (`google-genai` SDK) kết hợp Pydantic Schemas (Structured Outputs) để tư vấn nâng cấp kiến trúc (cho IT) hoặc Tái cấu trúc kinh nghiệm (Re-framing Experience) & đề xuất đồ án nghiệp vụ thay thế (cho người chuyển ngành / IT-lite).
-- **Đối tượng phân tích**: Đánh giá theo đa mô hình công ty (`Product`, `Outsourcing`, `Startup`) hoặc đối chiếu trực tiếp với văn bản Job Description (JD) tải lên.
+- **Bài toán**: Đánh giá độ phù hợp của một CV (`.pdf` hoặc `.docx`, song ngữ Việt-Anh) đối với **một Job Description (JD) bắt buộc do người dùng nhập trực tiếp** (tối thiểu 20 ký tự, không có JD mẫu).
+- **Kiến trúc Lai (Hybrid)**:
+  - **Tầng AI (Gemini LLM)**: Bóc tách CV/JD thành JSON có cấu trúc chuẩn (`ParsedResume`, `JobRequirements`) và viết lại phần Summary + các bullet yếu theo công thức STAR / Google XYZ (`CVCoachingResult`).
+  - **Tầng Tất định (Deterministic Python)**: Chuyển đổi PDF/DOCX sang Markdown + 5 ATS Parse Check, chấm điểm ATS 6 trụ cột + 3 nhóm Breakdown, phát hiện lỗi hành văn và đánh dấu màu trực tiếp từng dòng trên bản xem trước CV.
+- **Phạm vi phản hồi nghiêm ngặt (3 Lớp)**:
+  1. **Điểm thành phần (`Breakdown Score`)**: `jd_match_score` (75%), `ats_score` (15%), `content_score` (10%) và chi tiết 6 trụ cột ATS + lộ trình cải thiện `score_improvements`.
+  2. **Đánh dấu lỗi trực tiếp (`Line-by-line Highlight`)**: Bôi màu trên bản xem trước CV HTML (`too_long`, `missing_metric`, `format_issue`) và cảnh báo Parse Check.
+  3. **Gợi ý viết lại (`AI Rewrite`)**: `improved_summary` và `bullet_rewrites` theo STAR / Google XYZ (dùng `[điền số liệu: ...]` khi thiếu số liệu gốc).
+- **Ràng buộc bắt buộc**:
+  - Luôn yêu cầu `GEMINI_API_KEY`; nếu thiếu sẽ raise `MissingAPIKeyError` (không có chế độ offline fallback).
+  - Đã loại bỏ hoàn toàn kiến trúc v1 (`DomainClassifier`, `config/taxonomies/`, `models/`, nhánh IT-lite, JD mẫu).
 
----
+## 2. Bản đồ mô-đun cốt lõi (`core/` và `app.py`)
 
-## 2. Cấu trúc Thư mục & Trạng thái các Module
+| Tệp | Trách nhiệm & Ký hiệu chính |
+| :--- | :--- |
+| `core/schemas.py` | Định nghĩa Pydantic models: `ParsedResume`, `JobRequirements` (`SkillAlias`), `ATSParseReport` (`ParseCheckItem`), `WritingQualityReport` (`WritingIssue`), `ATSSubScores` (6 trụ cột), `BreakdownScores` (3 nhóm), `ScoreImprovementItem`, `ATSScoreResult`, `BulletRewriteSuggestion`, `CVCoachingResult` (`ConfigDict(extra="ignore")` để đọc bản ghi DB cũ an toàn). |
+| `core/intake.py` | `extract_cv()`: đọc PDF (`pymupdf`, tối đa `10` trang, tách 2 cột theo `split_x = page_width * 0.38`) và DOCX (`python-docx`, heading/list/table) -> Markdown sạch + `ATSParseReport` 5 checks (`text_layer`, `garbled_glyphs`, `layout_complexity`, `page_count`, `contact_signals`). Giới hạn `15 MB`, tối thiểu `50` ký tự hiển thị. |
+| `core/llm_client.py` | `GeminiClient`: mặc định `gemini-3.6-flash` với danh sách `FALLBACK_GEMINI_MODELS` (8 model), `DEFAULT_TIMEOUT_MS = 45_000`, `sanitize_prompt_text()`, fail-fast lỗi xác thực 401/403, retry ngắn `1.5s` cho lỗi tạm thời (503/429/500/timeout), thông báo lỗi tiếng Việt qua `_format_llm_error`. |
+| `core/parsers.py` | `parse_resume_markdown()` (cache prefix `resume_v2:<sha256>`) và `extract_jd_requirements()` (`MIN_JD_CHARS = 20`, cache prefix `jd_v3:<sha256>`, `_normalize_parenthetical_terms()` chuyển cụm dạng `"Term (Alias)"` thành `SkillAlias`). |
+| `core/ats_scorer.py` | Chấm 6 trụ cột (`keyword_match`: 0.40, `skills_coverage`: 0.20, `title_match`: 0.15, `section_completeness`: 0.10, `date_consistency`: 0.05, `writing_quality`: 0.10; tự tái phân phối trọng số khi thiếu tín hiệu). Phát hiện Keyword Stuffing (phạt `0.75`), `unlisted_evidence_skills`, kiểm tra hành văn (`missing_metric` kèm `_suggest_metric_hint()`, `weak_opener`, `first_person`, `too_long > 40 words`, `date_format`, vấn đề Summary, tư vấn Học vấn, `lack_metrics_penalty` khi tỷ lệ bullet có số liệu < 50%), tính `compute_breakdown_scores()` và `_build_score_improvements()`. |
+| `core/cv_highlighter.py` | `build_cv_highlight_report()`, `render_cv_highlight_html()`: tô màu trực tiếp từng dòng CV Markdown theo 3 nhóm (`hl-too-long`, `hl-missing-metric`, `hl-format-issue`), gắn `ATSParseReport` alerts, escape HTML bằng `html.escape(..., quote=True)`. |
+| `core/llm_advisor.py` | `generate_cv_coaching()`, `format_coaching_markdown()`: tạo `improved_summary` và `bullet_rewrites` theo STAR / Google XYZ kèm `metric_hint`, xuất báo cáo Markdown chỉ gồm 3 lớp phản hồi. |
+| `core/database.py` | `CareerAssistantDB` dùng SQLite mặc định tại `data/career_assistant.db` (tự bỏ qua nếu tệp DB chưa tồn tại khi chỉ đọc). Quản lý 2 bảng `cv_jd_analyses` và `llm_cache`. |
+| `app.py` | Dashboard Streamlit: `run_cv_jd_evaluation()`, `record_to_view_payload()` (tương thích ngược bản ghi chưa có `breakdown`), nhập JD bắt buộc (>= 20 ký tự, không JD mẫu), 4 metric tổng quan, tải báo cáo `.md`/`.json`, 3 Tab đúng 3 lớp phản hồi và sidebar lịch sử. |
 
-### `dataset/` (Thư mục dữ liệu hợp nhất cục bộ — nằm trong `.gitignore`)
-- `1_domain_resumes/`: `2.481` CV tiếng Anh (24 ngành → 5 nhóm: Kinh tế 700, Y tế 232, IT 120, Giáo dục 102, Khác 1.327), đã bỏ placeholder và cắt tiêu đề lộ nhãn (`text_no_title`).
-- `2_vn_real_pdfs/`: `934` PDF CV Việt Nam thật (515 `it_domain`, 419 `non_it_domain`, khử trùng MD5 0% chồng chéo, lọc bỏ PDF scan & >5 trang) + `vn_resumes_index.csv` đã ẩn danh PII cơ bản.
-- `3_ats_fit_benchmark/`: `6.228` cặp train + `1.759` cặp test CV–JD (nhãn `No Fit` / `Potential Fit` / `Good Fit`), đã loại mâu thuẫn nhãn và khôi phục xuống dòng sau heading.
+## 3. Kiểm thử, CI và Lưu trữ
 
-### `config/taxonomies/backend.py` (Đã module hóa)
-- `backend_skills_taxonomy`: Từ điển phân loại kỹ năng Backend mở rộng gồm 9 nhóm chuyên môn.
-- `COMPANY_ARCHETYPES`: Bảng trọng số chấm điểm đa mô hình (Product, Outsourcing, Startup).
-- `ARCHETYPE_CORE_SKILLS`: Danh sách kỹ năng cốt lõi cho từng archetype.
-- `ACTION_VERBS`: Danh sách động từ hành động kỹ thuật mở rộng song ngữ Anh - Việt.
-
-### `core/intake.py` (Chặng 1 — Hoàn thành & Đã nghiệm thu trên Dataset 2.484 CV)
-- Sử dụng `pymupdf` đọc PDF theo khối tọa độ (`page.get_text("blocks")`).
-- **Adaptive Column Detection**: Nhận diện động CV 1 cột vs CV 2 cột.
-- **Full-width Header Preservation**: Bảo toàn khối Header/Banner trải rộng toàn trang ở đầu CV.
-- Chuẩn hóa Unicode NFKC, xóa ký tự ẩn, chuyển đổi icon thành bullet `-`.
-
-### `core/section_parser.py` (Chặng 2 — Hoàn thành & Đã nghiệm thu trên Dataset 2.484 CV)
-- Máy trạng thái hữu hạn (FSM) phân tách CV thành 7 nhóm: `contact`, `summary`, `education`, `skills`, `experience`, `projects`, `others`.
-- Kỹ thuật **Condensed Normalization**: Xử lý triệt để lỗi kerning dãn chữ / vỡ font.
-- **False Positive Guard**: Bộ lọc thông minh chặn bắt nhầm câu văn nội dung thành đề mục.
-
-### `core/skills_extractor.py` (Chặng 3 — Hoàn thành)
-- Pre-compiled Regex Negative Lookaround an toàn cho các từ khóa đặc biệt.
-- Phân loại rõ ràng **Explicit Skills**, **Implicit Skills** và **All Found Skills**.
-
-### `core/ats_scorer.py` (Chặng 4 — Hoàn thành & Chuẩn bị tích hợp Fallback)
-- Chấm điểm định lượng thang 100 qua 4 trụ cột:
-  1. **Section Completeness (20đ)**.
-  2. **Skill Coverage & Skill Gap (40đ)** kèm cơ chế Anti-Keyword Stuffing.
-  3. **Impact & Metrics (25đ)**.
-  4. **Presentation & Consistency (15đ)**.
-
-### `core/resume_schema.py` (Tầng Chuẩn hóa Trung gian — Hoàn thành)
-- **Candidate Name Extraction**: Trích xuất họ tên ứng viên từ header/contact.
-- **JSON Resume Standard**: Chuẩn hóa dữ liệu theo chuẩn `jsonresume.org`.
-- **Structured Markdown**: Chuyển đổi CV sang văn bản Markdown sạch tối ưu làm context cho LLM.
-
-### `core/llm_advisor.py` (Chặng 5 — Hoàn thành & Chuẩn bị mở rộng Transition Mode)
-- Sử dụng Google GenAI SDK kết hợp Pydantic Schemas cho Structured Outputs:
-  1. **Architecture Upgrade Advisor**: Đề xuất giải pháp kiến trúc kèm Metrics.
-  2. **Before vs. After Project Rewrite**: Viết lại dòng mô tả dự án theo chuẩn Google XYZ.
-  3. **Deterministic Fallback Engine**: Tự động chuyển sang chế độ offline khi không có API key.
-
----
-
-## 3. Kế hoạch Hoàn thiện Chặng 6 & Đa ngành
-1. **Module hóa Taxonomy**: Tách cấu hình kỹ năng thành các file theo vai trò (Backend, Business Analyst, Data Analyst, QA Tester).
-2. **Fallback Projects trong Scorer**: Tự động tính điểm dự án từ `experience` khi không có section `projects`.
-3. **Transition Mode trong LLM Advisor**: Tư vấn tái cấu trúc kinh nghiệm cũ (Re-framing) cho ứng viên trái ngành.
-4. **`app.py`**: Xây dựng Dashboard Streamlit hoàn chỉnh (Upload CV $\rightarrow$ Radar Chart $\rightarrow$ Đề xuất kiến trúc / Viết lại dự án $\rightarrow$ Xuất báo cáo).
+- **8 tệp kiểm thử (`tests/`)**:
+  - `test_intake.py`, `test_parsers.py`, `test_ats_scorer.py`, `test_cv_highlighter.py`, `test_llm_advisor.py`, `test_database.py`, `test_e2e_app.py`, `test_acceptance_3layer.py`.
+- **CI (`.github/workflows/ci.yml`)**: chạy trên `ubuntu-latest`, Python `3.11`, thực thi `flake8` (`E9,F63,F7,F82`) và `pytest -v`.
+- **Tệp dữ liệu/tài liệu cục bộ được gitignore**:
+  - `data/career_assistant.db`: cơ sở dữ liệu runtime cục bộ (giữ nguyên, không xóa hoặc commit).
+  - `dataset/`: bộ dữ liệu CV thử nghiệm cục bộ.
+  - `docs/archive/`: nơi lưu trữ hai tệp báo cáo `.docx` bản thảo cũ từ v1.
+- **Quy ước ký tự**: Toàn bộ mã nguồn, test và tài liệu chuẩn dùng dấu câu ASCII (`-`, `->`, `...`), không dùng emoji hay ký tự trang trí Unicode.

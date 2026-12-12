@@ -1,7 +1,7 @@
 # Kế hoạch theo dõi công việc - AI Career Assistant (v2)
 
-> Định hướng v2: Hệ thống chẩn đoán CV theo Job Description (JD) bắt buộc do người dùng yêu cầu. Kết hợp PDF/DOCX sang Markdown, LLM (Gemini) bóc tách cấu trúc CV/JD, bộ chấm điểm ATS tất định 5 thành phần kiểu Resume Matcher (tối ưu song ngữ Việt-Anh), và AI cố vấn đánh giá cùng gợi ý cải thiện (không sửa đè/xuất lại CV).
-> Quy tắc vận hành: Luôn yêu cầu `GEMINI_API_KEY`; loại bỏ hoàn toàn phân loại ngành ML (`DomainClassifier`), bộ từ điển ngành (`config/taxonomies/`), `models/` và nhánh IT-lite.
+> Định hướng v2: Hệ thống chẩn đoán CV theo Job Description (JD) bắt buộc do người dùng nhập trực tiếp (>= 20 ký tự, không có JD mẫu). Kết hợp PDF/DOCX sang Markdown, Gemini LLM bóc tách cấu trúc CV/JD, bộ chấm điểm ATS tất định 6 trụ cột quy đổi 3 nhóm Breakdown (`jd_match_score` 75%, `ats_score` 15%, `content_score` 10%, tối ưu song ngữ Việt-Anh), đánh dấu lỗi trực tiếp trên bản xem trước CV HTML (`core/cv_highlighter.py`) và AI viết lại theo STAR / Google XYZ (`core/llm_advisor.py`), tập trung đúng 3 lớp phản hồi.
+> Quy tắc vận hành: Luôn yêu cầu `GEMINI_API_KEY`; loại bỏ hoàn toàn phân loại ngành ML (`DomainClassifier`), bộ từ điển ngành (`config/taxonomies/`), `models/`, nhánh IT-lite và JD mẫu.
 > Quy trình Git: Commit từng task trực tiếp vào nhánh `main`.
 
 ---
@@ -66,6 +66,16 @@ main
 
 ---
 
-## Giai đoạn 4 - Đồng bộ Tài liệu & Chốt dự án (Chờ sau khi nghiệm thu Giai đoạn 3)
+## Giai đoạn 4 - Chuẩn hóa 3 lớp phản hồi, bỏ JD mẫu & Đồng bộ Tài liệu
 
-- [ ] **Task 4.1 - Cập nhật đồng bộ `README.md`, `CONTEXT.md` và xử lý tệp `.docx` báo cáo cũ**
+- [x] **Task 4.0 - Chuẩn hóa hệ thống về đúng 3 lớp phản hồi, nâng cấp ATS 6 trụ cột & loại bỏ JD mẫu (`3217f46`, `f22e8d4`, `c9dec42`, `d64fdc7`)**
+  - Nâng cấp `core/ats_scorer.py` lên 6 trụ cột (`keyword_match` 40%, `skills_coverage` 20%, `title_match` 15%, `section_completeness` 10%, `date_consistency` 5%, `writing_quality` 10% với tái phân phối trọng số động) và quy đổi 3 nhóm Breakdown (`jd_match_score`, `ats_score`, `content_score`), kèm lộ trình `score_improvements`, phạt Keyword Stuffing (`0.75`), cảnh báo hành văn và `metric_hint`.
+  - Xây dựng Lớp 2 `core/cv_highlighter.py` (`build_cv_highlight_report`, `render_cv_highlight_html`) tô màu lỗi từng dòng trực tiếp trên bản xem trước CV HTML an toàn (`too_long`, `missing_metric`, `format_issue`).
+  - Tinh gọn Lớp 3 `core/llm_advisor.py` về đúng `improved_summary` và `bullet_rewrites` theo STAR / Google XYZ (`ConfigDict(extra="ignore")` tương thích ngược dữ liệu SQLite cũ), loại bỏ phân tích ngoài phạm vi 3 lớp.
+  - Gia cố `core/llm_client.py` (`gemini-3.6-flash`, fallback 8 model, timeout `45_000 ms`, fail-fast 401/403) và chuẩn hóa alias trong ngoặc ở `core/parsers.py` (`jd_v3`).
+  - Loại bỏ toàn bộ JD mẫu trong `app.py`, `tests/test_e2e_app.py`, `tests/test_acceptance_3layer.py` (commit `d64fdc7`), yêu cầu người dùng tự nhập JD (`>= 20` ký tự).
+
+- [x] **Task 4.1 - Cập nhật đồng bộ `README.md`, `CONTEXT.md`, `TASKS_TRACKER.md`, `docs/bao_cao_tien_do.md` và xử lý tệp `.docx` báo cáo cũ**
+  - Viết lại `README.md` và `CONTEXT.md` phản ánh đúng kiến trúc Lai 3 lớp v2 hiện tại (`app.py`, 8 mô-đun `core/`, 8 tệp kiểm thử `tests/`).
+  - Lưu trữ `Bao_cao_tien_do_du_an.docx` và `Bao_cao_buoc_1_du_lieu_hoa_core_engine.docx` vào `docs/archive/` và thêm `docs/archive/` vào `.gitignore`.
+  - Bổ sung Mục 9 vào `docs/bao_cao_tien_do.md` (giữ nguyên toàn bộ lịch sử Mục 1-8).

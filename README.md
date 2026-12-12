@@ -1,235 +1,148 @@
-# AI Career Assistant
+# AI Career Assistant - Hệ thống Chẩn đoán & Cải thiện CV theo JD (v2)
 
-> **Hệ thống Hybrid AI phân tích CV, định lượng điểm ATS, tư vấn nâng cấp CV cho sinh viên CNTT.**
----
+**AI Career Assistant** là ứng dụng web Streamlit hỗ trợ đánh giá CV (PDF/DOCX) theo **Job Description (JD) bắt buộc do người dùng cung cấp**, hoạt động theo **kiến trúc Lai (Hybrid)** song ngữ Việt-Anh: kết hợp mô-đun chấm điểm ATS tất định có thể kiểm chứng với tầng bóc tách ngữ nghĩa và viết lại câu bằng Gemini AI.
 
-## 1. Giới thiệu Tổng quan
-
-Trong thị trường tuyển dụng công nghệ hiện nay, hơn **70% CV của sinh viên IT bị loại ngay từ vòng lọc tự động (ATS - Applicant Tracking System)** do:
-- Định dạng layout 2 cột phức tạp khiến máy quét đọc dính dòng ziczac.
-- Mô tả dự án sơ sài, thiếu số liệu định lượng (Metrics), chỉ dừng lại ở CRUD cơ bản.
-- Không đồng bộ giữa kỹ năng tự khai báo và kỹ năng thực chiến làm trong dự án.
-
-**AI Career Assistant** được phát triển theo **Kiến trúc Hybrid (Kỹ thuật phần mềm + Generative AI hiện đại)**:
-- **Deterministic Core:** Sử dụng Rule-based, Heuristics, Regex Negative Lookaround và Lý thuyết tập hợp toán học để đảm bảo tính **tất định 100%, tốc độ phản hồi cực nhanh, không tốn chi phí API** và có khả năng giải trình minh bạch từng tiêu chí.
-- **Tầng Chuẩn hóa Trung gian (IR Layer):** Đóng gói dữ liệu phi cấu trúc thành chuẩn quốc tế **JSON Resume (`jsonresume.org`)** và **Structured Markdown**.
-- **Generative AI Engine:** Tận dụng **Google Gemini API** (`google-genai` SDK) kết hợp **Pydantic v2 Structured Outputs** để đóng vai một Principal Backend Architect: phân tích điểm nghẽn hiệu năng của đồ án hiện tại, hướng dẫn cấy ghép công nghệ thiếu (Redis, Docker, CI/CD, Unit Testing) và viết lại từng gạch đầu dòng dự án theo công thức Google XYZ.
+> Hệ thống chỉ tập trung vào đúng **3 lớp phản hồi cốt lõi** (Điểm thành phần, Đánh dấu lỗi trực tiếp trên CV, Gợi ý viết lại theo STAR/Google XYZ) và không phát sinh các phân tích ngoài phạm vi.
 
 ---
 
-## 2. Kiến trúc Hệ thống (Pipeline 5 Chặng)
+## 1. Kiến trúc hệ thống & 3 Lớp phản hồi
 
-```
-[File PDF CV ứng viên]
-          │
-          ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ CHẶNG 1: INTAKE & LAYOUT PARSER (core/intake.py)                       │
-│ • Phân tách 2 cột theo tọa độ khối (split_x = 0.38 * width)            │
-│ • Chuẩn hóa Unicode NFKC, gỡ ligature (fi, fl) & dọn icon TopCV        │
-└──────────────────────────────────┬─────────────────────────────────────┘
-                                   │ clean_text (Text sạch, đúng thứ tự)
-                                   ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ CHẶNG 2: SECTION PARSER FSM (core/section_parser.py)                   │
-│ • Kỹ thuật Condensed Normalization: Xóa sạch khoảng trắng dãn chữ      │
-│ • Máy trạng thái (FSM) phân tách chính xác 7 vùng thông tin            │
-└──────────────────────────────────┬─────────────────────────────────────┘
-                                   │ sections: Dict[str, str]
-                                   ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ CHẶNG 3: SKILLS EXTRACTOR (core/skills_extractor.py)                   │
-│ • Taxonomy 3 tầng với 38 kỹ năng Backend cốt lõi                       │
-│ • Pre-compiled Negative Lookaround Regex (an toàn với C++, C#, .NET)   │
-│ • Phân định 2 tầng: Explicit Skills vs. Implicit Skills (kỹ năng ẩn)   │
-└──────────────────────────────────┬─────────────────────────────────────┘
-                                   │ SkillExtractionResult
-                                   ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ CHẶNG 4: ATS SCORER & SKILL GAP (core/ats_scorer.py)                   │
-│ • Chấm điểm định lượng 100đ qua 4 trụ cột có khả năng giải trình       │
-│ • Phân tích Skill Gap đa mô hình: Product / Outsourcing / Startup / JD │
-└──────────────────────────────────┬─────────────────────────────────────┘
-                                   │ ATSScoreResult
-                                   ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ TẦNG CHUẨN HÓA TRUNG GIAN (core/resume_schema.py)                      │
-│ • build_structured_resume() -> Xuất chuẩn mở JSON Resume (.json)       │
-│ • build_markdown_resume()   -> Xuất chuẩn Structured Markdown (.md)    │
-└──────────────────────────────────┬─────────────────────────────────────┘
-                                   │ Structured Markdown + missing_skills
-                                   ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ CHẶNG 5: LLM ADVISOR (core/llm_advisor.py)                             │
-│ • Gemini Live API + Pydantic Structured Outputs (Auto-Fallback an toàn)│
-│ • 1. Tư vấn Nâng cấp Kiến trúc Đồ án (Redis, Docker, Indexing, Test)   │
-│ • 2. Viết lại Mô tả Dự án Before vs. After (Google XYZ Formula)        │
-└────────────────────────────────────────────────────────────────────────┘
-```
----
-
-## 3. Các Điểm Sáng Kỹ Thuật Từng Chặng
-
-### 🔹 Chặng 1: Intake & Tiền xử lý PDF Chống vỡ Layout (`core/intake.py`)
-- **Thuật toán chia 2 cột tọa độ:** Đọc danh sách block văn bản từ `pymupdf`, phân chia tại tọa độ $x = 38\%$ chiều rộng trang. Sắp xếp độc lập cột trái và cột phải theo trục dọc $y_0$, đọc trọn vẹn cột trái rồi mới sang cột phải $\rightarrow$ *Triệt tiêu 100% lỗi đọc ziczac làm dính dòng ngang trên CV TopCV/Canva.*
-- **Chuẩn hóa chuỗi đa tầng:** Ép kiểu Unicode NFKC, xóa bỏ ký tự ẩn (`\u200b`, `\xa0`), chuyển đổi mã icon font đặc thù của TopCV (`\uf095`, `\uf133`, `\uf3c5`) thành bullet `-`.
-- **Hàng rào bảo vệ (Guardrails):** Chặn file ngoài khoảng $1 - 5$ trang hoặc $< 100$ ký tự (loại trừ PDF ảnh scan).
-
-### 🔹 Chặng 2: Bóc tách Cấu trúc CV FSM (`core/section_parser.py`)
-- **Kỹ thuật Condensed Normalization:** Các trang hỗ trợ tạo CV thường chèn khoảng trắng ngẫu nhiên vào tiêu đề (như `"HỌ C  V Ấ N"`, `"KỸ   N Ă NG"`). Hệ thống xóa sạch toàn bộ `\s\-_:•.()[]|/` và chuyển về chữ thường $\rightarrow$ tự động quy về dạng nén duy nhất (`"họcvấn"`, `"kỹnăng"`), trị dứt điểm lỗi vỡ font.
-- **Bộ lọc Heuristics 4 tầng:** Lọc theo độ dài $\le 50$ ký tự, chặn câu văn có dấu chấm kết thúc `.` để tránh bắt nhầm câu văn thường thành tiêu đề.
-- **Máy trạng thái hữu hạn (FSM):** Bóc tách CV thành 7 vùng ngữ nghĩa chuẩn: `contact`, `summary`, `education`, `skills`, `experience`, `projects`, `others`.
-
-### 🔹 Chặng 3: Trích xuất Kỹ năng Chuyên sâu (`core/skills_extractor.py`)
-- **Taxonomy Backend 3 tầng (`config/backend.py`):** Phân loại kỹ năng Backend vào 5 nhóm: `languages`, `frameworks`, `databases`, `devops_tools`, `concepts`.
-- **Pre-compiled Negative Lookaround Regex:**
-  - Ký tự biên đặc biệt: Bắt chuẩn xác `.NET`, `C++`, `C#` bằng pattern `(?<![a-zA-Z0-9_]){escaped}(?![a-zA-Z0-9_+#])` mà không bị lỗi boundary `\b`.
-  - Khử trùng lặp chuỗi con: Bắt `Java` mà không bắt nhầm `JavaScript` bằng pattern `\bjava\b(?!\s*script)`.
-- **Phân định 2 tầng Explicit vs. Implicit Skills:**
-  - *Explicit Skills:* Kỹ năng khai báo ở mục Kỹ năng.
-  - *Implicit Skills:* Kỹ năng thực chiến có dùng trong Dự án/Kinh nghiệm nhưng **quên liệt kê** ở mục Kỹ năng $\rightarrow$ Cảnh báo để ứng viên tránh mất điểm ATS oan.
-
-### 🔹 Chặng 4: Chấm điểm ATS Định lượng 4 Trụ cột (`core/ats_scorer.py`)
-Định lượng khách quan trên thang điểm 100:
-1. **Section Completeness (20đ):** Đủ 4 mục nền tảng Contact, Education, Skills, Exp/Projects.
-2. **Skill Coverage & Skill Gap (40đ):** Chấm theo trọng số 3 mô hình (`Product`, `Outsourcing`, `Startup`) hoặc so khớp trực tiếp với JD tải lên. Ứng viên Fresher chỉ cần vững 1 ngôn ngữ cốt lõi là không bị trừ điểm.
-3. **Impact & Metrics (25đ):** Quét số liệu đo lường kết quả (`%`, `ms`, `req/ngày`, `users`, `x`) và mật độ động từ hành động kỹ thuật (`ACTION_VERBS` Anh/Việt).
-4. **Presentation & Consistency (15đ):** Quét link GitHub/LinkedIn/GitLab (ở cả Contact và Projects); trừ điểm nếu để kỹ năng thực tế bị bỏ quên ngoài mục Skills.
-
-### 🔹 Tầng Chuẩn hóa Trung gian (`core/resume_schema.py`)
-- **JSON Resume Standard:** Tự động chuyển đổi dữ liệu phân tích sang schema chuẩn mở quốc tế `jsonresume.org`.
-- **Structured Markdown:** Sinh ra văn bản Markdown có phân cấp rõ ràng (`#`, `##`, `###`, bullets `-`) phục vụ làm đầu vào tối ưu cho LLM và cho phép người dùng tải về file `resume.md`.
-
-### 🔹 Chặng 5: Generative AI Advisor (`core/llm_advisor.py`)
-- Tích hợp **Google GenAI SDK** (`google-genai`) với cơ chế **Pydantic Structured Outputs** nghiêm ngặt:
-  1. **Tư vấn Nâng cấp Kiến trúc Đồ án:** Hướng dẫn tích hợp trực tiếp công nghệ thiếu (`Redis Cache-Aside`, `Docker Multi-stage`, `CI/CD Actions`, `Unit Testing`) vào chính đồ án đang có kèm cam kết số liệu đo lường kỳ vọng (Metrics).
-  2. **Bộ công cụ Viết lại Dự án (Before vs. After):** Viết lại mô tả theo công thức Google XYZ (*"Đạt được [X], đo lường bằng [Y], thông qua việc làm [Z]"*) kết hợp Action Verbs mạnh mẽ sẵn sàng copy vào CV.
-  3. **Deterministic Fallback Engine:** Tự động chuyển sang chế độ offline thông minh khi không có API key hoặc mất mạng.
-
----
-
-## 4. Tech Stack
-
-- **Ngôn ngữ:** Python 3.10+ (Đã kiểm thử tương thích hoàn toàn trên Python 3.14).
-- **PDF & Text Extraction:** PyMuPDF (`pymupdf` >= 1.28.2).
-- **Data Validation & Schemas:** Pydantic v2 (`pydantic` >= 2.14).
-- **Generative AI:** Google GenAI SDK (`google-genai` >= 2.31.0) kết hợp Gemini Flash Models.
-- **Regular Expressions & Algorithms:** Python Built-in `re`, `unicodedata`, Finite State Machine (FSM), Set Theory.
-- **Testing & Tooling:** Bảng báo cáo ASCII tùy biến (`tests/test_utils.py`), PowerShell/Bash automation.
-
----
-
-## 5. Cấu trúc Thư mục Dự án
+Quy trình xử lý gồm 6 bước khép kín từ lúc tải CV đến lúc hiển thị trên giao diện Streamlit:
 
 ```text
-AI-Career-Assistant/
-├── config/
-│   └── backend.py              # Taxonomy 38 kỹ năng Backend, trọng số Archetypes & Action Verbs
-├── core/
-│   ├── intake.py               # Chặng 1: Bóc tách PDF 2 cột, làm sạch Unicode & icon
-│   ├── section_parser.py       # Chặng 2: Máy trạng thái FSM bóc tách 7 sections (Condensed)
-│   ├── skills_extractor.py     # Chặng 3: Regex Negative Lookaround, Explicit vs Implicit
-│   ├── ats_scorer.py           # Chặng 4: Bộ chấm điểm ATS định lượng 4 trụ cột & Skill Gap
-│   ├── resume_schema.py        # Tầng trung gian: Chuẩn hóa JSON Resume & Structured Markdown
-│   └── llm_advisor.py          # Chặng 5: Gemini API tư vấn kiến trúc & Viết lại CV (Google XYZ)
-├── tests/
-│   ├── test_utils.py           # Tiện ích tự động quét CV và xuất bảng báo cáo ASCII
-│   ├── test_intake.py          # Kiểm thử Chặng 1
-│   ├── test_section_parser.py  # Kiểm thử Chặng 2
-│   ├── test_skills_extractor.py# Kiểm thử Chặng 3
-│   ├── test_ats_scorer.py      # Kiểm thử Chặng 4 (Đa mô hình & Custom JD)
-│   ├── test_resume_schema.py   # Kiểm thử Tầng chuẩn hóa JSON Resume & Markdown
-│   ├── test_llm_advisor.py     # Kiểm thử Chặng 5 (Trích xuất chi tiết Before vs. After)
-│   └── CV Test/                # Thư mục chứa các CV PDF thực tế phục vụ kiểm thử
-├── .gitignore
-├── requirements.txt
-├── README.md                   # Tài liệu hướng dẫn và kiến trúc dự án
-└── CONTEXT.md                  # Bản tóm tắt trạng thái kỹ thuật và nhật ký kiến trúc
+CV (PDF/DOCX) + JD (>= 20 ky tu, bat buoc)
+  |
+  +--> [1. Intake]       core/intake.py       : Doc PDF/DOCX sang Markdown sach + 5 ATS Parse Checks
+  +--> [2. LLM Parse]    core/parsers.py      : Dung GeminiClient (core/llm_client.py) boc tach CV & JD JSON
+  +--> [3. ATS Scorer]   core/ats_scorer.py   : Cham 6 tru cot tat dinh -> quy doi 3 nhom Breakdown Score
+  +--> [4. Highlighter]  core/cv_highlighter.py : To mau loi tung dong truc tiep tren ban xem truoc CV Markdown
+  +--> [5. AI Rewrite]   core/llm_advisor.py  : Goi y viet lai Summary & bullet theo Google XYZ / STAR
+  +--> [6. UI & Cache]   app.py + database.py : Hien thi 3 Tab phan hoi, tai bao cao (.md/.json), luu SQLite
+```
+
+### Lớp 1 - Điểm thành phần (`Breakdown Score` + 6 trụ cột ATS)
+
+Tổng điểm phù hợp `0-100` (phân loại `Good Match` / `Moderate Match` / `Weak Match`) được tính từ **6 trụ cột tất định** (`ATS_WEIGHTS` trong `core/ats_scorer.py`), có tái phân phối trọng số động khi thiếu dữ liệu ở một thành phần:
+
+| Nhóm Breakdown (`BreakdownScores`) | Tỷ trọng nhóm | Trụ cột ATS bên trong (`ATSSubScores`) | Trọng số gốc | Nội dung kiểm tra chính |
+| :--- | :---: | :--- | :---: | :--- |
+| **Khớp JD (`jd_match_score`)** | **75%** | `keyword_match`, `skills_coverage`, `title_match` | 40% + 20% + 15% | So khớp từ khóa bắt buộc/ưu tiên (hỗ trợ song ngữ & alias), bằng chứng kỹ năng (phạt Keyword Stuffing hệ số `0.75`), khớp chức danh mục tiêu |
+| **ATS Kỹ thuật (`ats_score`)** | **15%** | `section_completeness`, `date_consistency` | 10% + 5% | Độ đầy đủ 5 phần chuẩn CV, tính nhất quán định dạng ngày tháng |
+| **Nội dung (`content_score`)** | **10%** | `writing_quality` | 10% | Đo lường KPI/số liệu (`lack_metrics_penalty` khi < 50% bullet có số liệu), động từ mở đầu, độ dài câu, đại từ ngôi thứ nhất |
+
+Ngoài ra, Lớp 1 còn hiển thị:
+- **Lộ trình tăng điểm (`score_improvements`)**: danh sách các điểm cộng ước tính `+X.X` không chồng lấn, có tổng đúng bằng phần điểm còn thiếu tới 100.
+- **ATS Parse Check 5 hạng mục (`ATSParseReport`)**: kiểm tra `text_layer`, `garbled_glyphs`, `layout_complexity`, `page_count` (tối đa 10 trang) và `contact_signals`.
+
+### Lớp 2 - Đánh dấu lỗi trực tiếp (`Line-by-line Highlight`)
+
+Mô-đun `core/cv_highlighter.py` dùng Python thuần đối chiếu từng dòng của CV Markdown đã trích xuất và xuất HTML xem trước đã thoát ký tự an toàn (`html.escape(..., quote=True)`):
+- **`too_long` (`hl-too-long`)**: Gạch đầu dòng quá dài (> 40 từ).
+- **`missing_metric` (`hl-missing-metric`)**: Gạch đầu dòng thiếu số liệu đo lường/KPI, kèm gợi ý hướng bổ sung (`metric_hint`).
+- **`format_issue` (`hl-format-issue`)**: Động từ mở đầu yếu (`weak_opener`), dùng ngôi thứ nhất (`first_person`), sai/lệch định dạng ngày tháng (`date_format`), vấn đề phần Summary hoặc thiếu chi tiết/định lượng ở Học vấn (tư vấn), cùng cảnh báo từ `ATSParseReport`.
+
+### Lớp 3 - Gợi ý viết lại (`AI Rewrite - STAR / Google XYZ`)
+
+Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingResult` gồm 2 phần:
+- **`improved_summary`**: Đề xuất đoạn Summary mới bám sát JD dựa trên dữ liệu thực tế trong CV.
+- **`bullet_rewrites`**: Gợi ý viết lại từng bullet yếu theo công thức **Google XYZ** hoặc **STAR**, gắn từ khóa JD phù hợp (`target_keywords`), lý do chỉnh sửa (`reason`), và dùng placeholder ngữ cảnh `[điền số liệu: ...]` (kèm `metric_hint`) khi CV gốc thiếu số liệu, không tự bịa con số.
+
+---
+
+## 2. Công nghệ sử dụng
+
+- **Ngôn ngữ & Môi trường**: Python 3.11+
+- **Đọc tài liệu**: `pymupdf>=1.24.0` (PDF tối đa 10 trang, nhận diện bố cục 2 cột `split_x = page_width * 0.38`), `python-docx>=1.1.0` (heading, danh sách, bảng)
+- **Validation & Schema**: `pydantic>=2.7.0`
+- **AI / LLM**: `google-genai>=1.0.0`, `python-dotenv>=1.0.0` (model mặc định `gemini-3.6-flash` cùng chuỗi fallback 8 model trong `FALLBACK_GEMINI_MODELS`, timeout `45_000 ms`, bắt buộc `GEMINI_API_KEY`)
+- **Lưu trữ & Giao diện**: SQLite (`data/career_assistant.db`), `streamlit>=1.35.0`
+- **Kiểm thử & Chất lượng mã nguồn**: `pytest`, `flake8` (tích hợp GitHub Actions CI tại `.github/workflows/ci.yml`)
+
+---
+
+## 3. Cấu trúc dự án
+
+```text
+.
+|-- app.py                          # Giao dien Web Streamlit (3 Tab phan hoi, nhap JD bat buoc, lich su, xuat .md/.json)
+|-- requirements.txt                # Cac thu vien chinh thuc cua v2
+|-- pytest.ini                      # Cau hinh pytest
+|-- .github/workflows/ci.yml        # GitHub Actions CI: flake8 + pytest tren Python 3.11
+|-- core/
+|   |-- schemas.py                  # Pydantic models cho CV, JD, ATS Parse, Breakdown, Highlight, Coaching
+|   |-- intake.py                   # Doc PDF/DOCX sang Markdown + 5 ATS Parse Checks (<= 15 MB, >= 50 ky tu)
+|   |-- llm_client.py               # GeminiClient, sanitize prompt, retry loi tam thoi, fail-fast auth 401/403
+|   |-- parsers.py                  # LLM parser cho CV (resume_v2) va JD (jd_v3) kem chuan hoa alias
+|   |-- ats_scorer.py               # Bo cham diem ATS 6 tru cot, 3 nhom Breakdown, quy tac hanh van & score_improvements
+|   |-- cv_highlighter.py           # Bo danh dau loi tung dong & render HTML xem truoc CV an toan
+|   |-- llm_advisor.py              # Tang AI Rewrite (STAR / Google XYZ) va xuat bao cao Markdown 3 lop
+|   `-- database.py                 # SQLite cache LLM (llm_cache) va lich su phan tich (cv_jd_analyses)
+|-- tests/
+|   |-- test_intake.py              # Unit test doc PDF/DOCX va ATS Parse Check
+|   |-- test_parsers.py             # Unit test GeminiClient, parser CV/JD va alias trong ngoac
+|   |-- test_ats_scorer.py          # Unit test 6 tru cot ATS, Keyword Stuffing va hanh van
+|   |-- test_cv_highlighter.py      # Unit test danh dau loi Lop 2 va HTML escaping
+|   |-- test_llm_advisor.py         # Unit test Lop 3 AI Rewrite va xuat Markdown 3 lop
+|   |-- test_database.py            # Unit test SQLite cache va lich su khong lam hong file goc
+|   |-- test_e2e_app.py             # E2E Streamlit AppTest + tuy chon live Gemini test
+|   `-- test_acceptance_3layer.py   # Kiem thu nghiem thu he thong 3 lop phan hoi
+`-- docs/
+    |-- bao_cao_tien_do.md          # Bao cao tien do du an theo tung giai doan
+    `-- archive/                    # Luu tru cuc bo cac ban thao .docx cu (duoc gitignore)
 ```
 
 ---
 
-## ⚡ 6. Hướng dẫn Cài đặt & Chạy Thử nghiệm
+## 4. Cài đặt và Chạy ứng dụng
 
-### 1. Khởi tạo Môi trường
-```bash
-# Clone repository
-git clone https://github.com/your-username/ai-career-assistant.git
-cd ai-career-assistant
+### Bước 1: Tạo môi trường ảo và cài đặt thư viện
 
-# Tạo và kích hoạt môi trường ảo
+Trên Windows PowerShell:
+
+```powershell
 python -m venv venv
-# Trên Windows:
-.\venv\Scripts\activate
-# Trên Linux/macOS:
-source venv/bin/activate
-
-# Cài đặt các thư viện phụ thuộc
+.\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-### 2. Cấu hình Gemini API Key (Tùy chọn cho Chặng 5)
-Hệ thống có thể chạy hoàn toàn **Offline (Fallback Engine)** mà không cần API Key. Để kích hoạt tính năng **Online với Gemini Live API**:
-Tạo file `.env` tại thư mục gốc của dự án:
+### Bước 2: Cấu hình `GEMINI_API_KEY`
+
+Tạo tệp `.env` ở thư mục gốc (đã được liệt kê trong `.gitignore`):
+
 ```env
-GEMINI_API_KEY=AIzaSy_mã_key_của_bạn_từ_Google_AI_Studio
+GEMINI_API_KEY=your_gemini_api_key_here
+# Tuy chon: ghi de model mac dinh
+# GEMINI_MODEL=gemini-3.6-flash
 ```
 
----
-
-## 🧪 7. Chạy Bộ Kiểm thử Báo cáo 
-
-Hệ thống được tích hợp bộ xuất bảng báo cáo trực quan. Bạn có thể chạy kiểm thử từng chặng hoặc chạy toàn bộ:
+### Bước 3: Khởi chạy giao diện Web Streamlit
 
 ```powershell
-# Kiểm thử Chặng 1: Bóc tách PDF & Tiền xử lý
-python -m tests.test_intake
-
-# Kiểm thử Chặng 2: Phân tách cấu trúc 7 Sections
-python -m tests.test_section_parser
-
-# Kiểm thử Chặng 3: Trích xuất kỹ năng & Kỹ năng ẩn
-python -m tests.test_skills_extractor
-
-# Kiểm thử Chặng 4: Bảng điểm ATS 4 Trụ cột & So sánh Đa mô hình
-python -m tests.test_ats_scorer
-
-# Kiểm thử Tầng chuẩn hóa: JSON Resume & Structured Markdown
-python -m tests.test_resume_schema
-
-# Kiểm thử Chặng 5: Đề xuất kiến trúc & Đoạn trích Before vs After (Google XYZ)
-python -m tests.test_llm_advisor
+.\venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-### 📊 Minh họa Kết quả Bảng Điểm ATS (Chặng 4):
-```text
-┌──────┬──────────────────────────────────┬────────────────┬───────────────┬──────────────┬─────────────────┬───────────┬─────────────────┐
-│ STT  │Tên File CV                       │ Cấu trúc (/20) │ Kỹ năng (/40) │ Impact (/25) │ Trình bày (/15) │  TỔNG ĐIỂM│     Xếp loại    │
-├──────┼──────────────────────────────────┼────────────────┼───────────────┼──────────────┼─────────────────┼───────────┼─────────────────┤
-│  1   │CV_backend_1.pdf                  │      20.0      │      40.0     │     18.0     │       6.0       │     84.0 đ│ Excellent Match │
-│  2   │CV_backend_2.pdf                  │      15.0      │      35.0     │      0.0     │      10.0       │     60.0 đ│    Good Match   │
-│  3   │CV_Backend_Developer.pdf          │      20.0      │      40.0     │     10.0     │       6.0       │     76.0 đ│    Good Match   │
-│  4   │CV_Computer_Science_AI_Backen...  │      20.0      │      27.0     │     20.0     │      10.0       │     77.0 đ│    Good Match   │
-│  5   │CV_Fullstack_Developer.pdf        │      15.0      │      37.0     │     10.0     │       6.0       │     68.0 đ│    Good Match   │
-│  6   │CV_Fullstack_Web_Developer.pdf    │      15.0      │      33.0     │     25.0     │       6.0       │     79.0 đ│    Good Match   │
-│  7   │CV_Java_Backend_Developer.pdf     │      20.0      │      37.0     │     10.0     │       6.0       │     73.0 đ│    Good Match   │
-│  8   │CV_Software_Engineer_Java.pdf     │      20.0      │      36.0     │     10.0     │       6.0       │     72.0 đ│    Good Match   │
-└──────┴──────────────────────────────────┴────────────────┴───────────────┴──────────────┴─────────────────┴───────────┴─────────────────┘
-```
+Trên giao diện web: tải lên CV (`.pdf` hoặc `.docx`), **dán JD thực tế cần ứng tuyển** (tối thiểu 20 ký tự; hệ thống không dùng JD mẫu), sau đó nhấn nút phân tích để xem 3 Tab phản hồi và tải báo cáo `.md` / `.json`.
 
 ---
 
-## 8. Kế hoạch Phát triển Tiếp theo (Chặng 6 & Mở rộng)
+## 5. Kiểm thử và Kiểm tra chất lượng mã nguồn
 
-- [ ] **Giao diện Người dùng Web (Streamlit UI):**
-  - Dashboard điểm số trực quan (đồng hồ đo điểm, biểu đồ radar kỹ năng).
-  - Thẻ giải pháp nâng cấp kiến trúc với nút Copy mã nguồn mẫu.
-  - Bộ so sánh Before vs. After từng dòng CV có nút Copy nhanh 1-click.
-  - Nút xuất/tải về file `resume.json` và `resume.md`.
-- [ ] **Cơ sở dữ liệu Lịch sử (SQLite):** Lưu trữ toàn bộ lịch sử các lần phân tích CV để ứng viên theo dõi tiến trình tăng điểm sau mỗi lần sửa đổi.
-- [ ] **Mở rộng Đa ngành nghề (Multi-role Expansion):** Tách cấu hình `config/` để hỗ trợ thêm Frontend Developer, Data Engineer, DevOps Engineer, Mobile Developer.
+Chạy toàn bộ bộ kiểm thử tự động (test live Gemini mặc định được bỏ qua nếu không bật biến môi trường):
 
----
+```powershell
+.\venv\Scripts\python.exe -m pytest -v
+```
 
-## 9. Bản quyền & Đóng góp
-Dự án được phát triển phục vụ mục đích học thuật, nghiên cứu và hỗ trợ cộng đồng sinh viên công nghệ thông tin. Mọi đóng góp (Pull Requests / Issues) đều được hoan nghênh!
+Kiểm tra lỗi cú pháp/biến theo đúng cấu hình GitHub Actions CI:
+
+```powershell
+.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics
+```
+
+Chạy kiểm thử E2E với Gemini API thật (tốn quota API):
+
+```powershell
+$env:RUN_LIVE_LLM_TEST="true"
+.\venv\Scripts\python.exe -m pytest tests/test_e2e_app.py -k live -v -s
+```

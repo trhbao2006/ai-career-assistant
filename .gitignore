@@ -22,3 +22,6 @@ tests/output/
 *.sqlite
 *.sqlite3
 data/
+
+# Tài liệu báo cáo bản thảo cũ (lưu trữ cục bộ)
+docs/archive/

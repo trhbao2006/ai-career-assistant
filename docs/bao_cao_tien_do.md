@@ -364,4 +364,41 @@
 6. `bda8c0d` - test(core): bo sung unit test cho ATS scorer va AI coaching giai doan 2
 7. `5ad7e2b` - feat(db): nang cap SQLite luu lich su CV-JD va cache ket qua parse LLM
 8. `b471e20` - feat(ui): xay dung web dashboard Streamlit danh gia CV theo JD va goi y cai thien
-9. Commit Task 3.3 hiện tại - `test(e2e): bo sung kiem thu E2E pipeline Streamlit va chot giai doan 3`
+9. `6fa39cf` - test(e2e): bo sung kiem thu E2E pipeline Streamlit va chot giai doan 3
+
+---
+
+## 9. Chuẩn hóa hệ thống 3 lớp phản hồi, bỏ JD mẫu & Đồng bộ tài liệu (Giai đoạn 4)
+
+Sau khi hoàn tất Giai đoạn 3 (`6fa39cf`), dự án tiếp tục được tinh chỉnh để tập trung tuyệt đối vào **3 lớp phản hồi cốt lõi**, khắc phục các điểm yếu về tương thích dữ liệu/JD thực tế và đồng bộ toàn bộ tài liệu kho mã nguồn.
+
+### 9.1. Chuẩn hóa kiến trúc Lai về đúng 3 lớp phản hồi
+1. **Lớp 1 - Điểm thành phần (`Breakdown Score` & 6 trụ cột ATS)**:
+   - Mở rộng `core/ats_scorer.py` với `ATS_WEIGHTS` gồm 6 thành phần (`keyword_match` 40%, `skills_coverage` 20%, `title_match` 15%, `section_completeness` 10%, `date_consistency` 5%, `writing_quality` 10%, tự tái phân phối trọng số động khi thiếu dữ liệu).
+   - Quy đổi thành 3 nhóm `BreakdownScores`: **Khớp JD (`jd_match_score`, 75%)**, **ATS Kỹ thuật (`ats_score`, 15%)**, **Nội dung (`content_score`, 10%)** và sinh lộ trình tăng điểm `score_improvements` không chồng lấn.
+   - Tích hợp phát hiện Keyword Stuffing (phạt hệ số `0.75`), thống kê `unlisted_evidence_skills`, và bộ kiểm tra hành văn (`missing_metric` kèm `metric_hint`, `weak_opener`, `first_person`, `too_long > 40 words`, `date_format`, vấn đề Summary, tư vấn Học vấn, `lack_metrics_penalty` khi < 50% bullet có số liệu).
+2. **Lớp 2 - Đánh dấu lỗi trực tiếp (`Line-by-line Highlight`)**:
+   - Bổ sung mô-đun `core/cv_highlighter.py` (`build_cv_highlight_report`, `render_cv_highlight_html`) đối chiếu bản CV Markdown và hiển thị HTML xem trước an toàn (`html.escape(..., quote=True)`) với 3 nhóm màu `hl-too-long`, `hl-missing-metric`, `hl-format-issue` cùng cảnh báo từ `ATSParseReport`.
+3. **Lớp 3 - Gợi ý viết lại (`AI Rewrite - STAR / Google XYZ`)**:
+   - Thu gọn `core/llm_advisor.py` và `CVCoachingResult` (`ConfigDict(extra="ignore")`) chỉ trả về `improved_summary` và `bullet_rewrites` theo STAR / Google XYZ (dùng `[điền số liệu: ...]` + `metric_hint` khi CV gốc thiếu số liệu); loại bỏ hoàn toàn các phân tích ngoài 3 lớp.
+4. **Gia cố LLM & Parser (`core/llm_client.py`, `core/parsers.py`)**:
+   - Đặt model mặc định `gemini-3.6-flash` cùng chuỗi fallback 8 model (`FALLBACK_GEMINI_MODELS`), `DEFAULT_TIMEOUT_MS = 45_000`, `sanitize_prompt_text()`, fail-fast 401/403, retry ngắn `1.5s` với lỗi tạm thời.
+   - Chuẩn hóa thuật ngữ kèm chú thích trong ngoặc dạng `"Cụm từ (Alias)"` thành `SkillAlias` trong `core/parsers.py` (`jd_v3:`).
+5. **Loại bỏ JD mẫu & Đồng bộ tài liệu (Task 4.1)**:
+   - Xóa bỏ toàn bộ JD mẫu trong `app.py`, `tests/test_e2e_app.py`, `tests/test_acceptance_3layer.py` (commit `d64fdc7`); yêu cầu người dùng luôn nhập JD thực tế (`>= 20` ký tự).
+   - Viết lại `README.md`, `CONTEXT.md`, cập nhật `TASKS_TRACKER.md`, lưu trữ `Bao_cao_tien_do_du_an.docx` và `Bao_cao_buoc_1_du_lieu_hoa_core_engine.docx` vào `docs/archive/` (được cấu hình trong `.gitignore`).
+
+### 9.2. Kết quả kiểm chứng sau khi hoàn thiện Giai đoạn 4
+
+| Hạng mục kiểm tra | Lệnh thực thi | Kết quả thực tế |
+| :--- | :--- | :--- |
+| Kiểm tra cú pháp & biến lỗi | `.\venv\Scripts\flake8.exe . --exclude=venv,.git,dataset,.pytest_cache --count --select=E9,F63,F7,F82 --show-source --statistics` | **0 lỗi** |
+| Bộ kiểm thử tự động toàn repo (8 tệp `tests/`) | `.\venv\Scripts\python.exe -m pytest -v` | **38 passed, 1 skipped** (`test_e2e_live_gemini_optional` mặc định bỏ qua khi tắt `RUN_LIVE_LLM_TEST`) |
+| Kiểm tra ký tự trang trí/emoji | Quét `.py`, `.md`, `.gitignore` theo regex cấm | **0 vi phạm** |
+
+### 9.3. Các commit Giai đoạn 4 tiếp nối sau `6fa39cf`
+1. `3217f46` - `feat(requirements)`: chuẩn hóa 3 lớp phản hồi, ATS 6 trụ cột, `core/cv_highlighter.py` và gia cố `GeminiClient`/`parsers`
+2. `f22e8d4` - `test(verification)`: cập nhật unit test và kiểm thử lớp đánh dấu lỗi trực tiếp
+3. `c9dec42` - `test(acceptance)`: bổ sung bộ kiểm thử nghiệm thu `tests/test_acceptance_3layer.py`
+4. `d64fdc7` - `refactor(ui): remove sample JDs and require user-provided JD`
+5. Commit Task 4.1 hiện tại - đồng bộ `README.md`, `CONTEXT.md`, `TASKS_TRACKER.md`, `docs/bao_cao_tien_do.md` và lưu trữ hai tệp `.docx` cũ vào `docs/archive/`
