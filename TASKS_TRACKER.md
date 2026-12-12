@@ -86,7 +86,7 @@ main
 ## Bổ sung: Thực nghiệm Định lượng Phiên bản v2 + 3 Lớp Phản hồi
 
 - [x] **Xây dựng kịch bản & chạy thực nghiệm 3 nhóm số liệu khoa học (`scripts/benchmark_v2.py`, `docs/benchmark_v2_results.json`)**
-  - **Nhóm 1 (Tầng Intake - 934 PDF Việt Nam):** 934/934 (100.00%) đọc hợp lệ, 96.90% đạt `ATS Parse Check`, **79.01% bố cục 2 cột** (Non-IT 83.05%), 49.25% cảnh báo glyph/icon lạ, độ trễ TB **149.39 ms/CV** (P50 56.10 ms).
+  - **Nhóm 1 (Tầng Intake - 934 PDF Việt Nam):** 934/934 (100.00%) đọc hợp lệ, 96.90% đạt `ATS Parse Check`, **79.01% bố cục 2 cột** (Non-IT 83.05%), 49.25% cảnh báo glyph/icon lạ, độ trễ TB **115.16 ms/CV** (P50 37.71 ms).
   - **Nhóm 2 (Tầng ATS Scorer + Highlight Lớp 2 - 24 cặp CV-JD):** Bộ kiểm soát 12 kịch bản phân tách rõ `strong_match` (98.67) / `missing_metrics` (64.90) / `keyword_stuffing` (91.23, bắt 6.0 kỹ năng nhồi/CV) / `cross_domain` (24.50, JD Match 0.0); bộ thực tế 12 cặp `ats_fit_benchmark` tăng đơn điệu `No Fit` (12.12) -> `Potential Fit` (29.02) -> `Good Fit` (34.00); ánh xạ Lớp 2 đạt **340/340 (100.0%)** và độ lệch lặp 10 lần = **0.0**.
   - **Nhóm 3 (Cache SQLite + Kiểm định thủ công AI Rewrite Lớp 3 - 6 CV PDF thật):** Cache Hit giảm **99.93%** độ trễ Parse (7,415.56 ms -> 5.14 ms, nhanh hơn **1,442.7x**), giảm **67.51%** tổng thời gian; kiểm duyệt 23 câu viết lại đạt **23/23 (100.0%)** tuân thủ STAR/Google XYZ và **23/23 (100.0%)** không bịa số liệu, 18/18 câu thiếu số có placeholder.
   - Bổ sung đầy đủ Bảng 10.1, 10.2A, 10.2B, 10.3A, 10.3B và phân tích phản biện vào `docs/bao_cao_tien_do.md`.

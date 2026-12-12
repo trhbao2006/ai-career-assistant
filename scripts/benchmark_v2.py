@@ -75,50 +75,54 @@ def _percentile(sorted_vals: List[float], pct: float) -> float:
 # NHÓM 1: THỰC NGHIỆM TẦNG INTAKE TRÊN TOÀN BỘ 934 PDF VIỆT NAM
 # =====================================================================
 
-def _evaluate_pdf_folder(pdf_files: List[Path]) -> Dict[str, Any]:
-    latencies_ms: List[float] = []
-    char_counts: List[int] = []
-    page_counts: List[int] = []
-    valid_count = 0
-    parseable_count = 0
-    two_col_count = 0
-    garbled_alert_count = 0
-    garbled_any_count = 0
-    long_page_warn_count = 0
-    contact_pass_count = 0
-    error_reasons: Dict[str, int] = {}
-
+def _measure_pdf_folder(pdf_files: List[Path]) -> List[Dict[str, Any]]:
+    """Đo hiệu năng và ATS Parse Check từng tệp PDF đúng một lượt."""
+    records: List[Dict[str, Any]] = []
     for pdf_path in pdf_files:
         t0 = time.perf_counter()
         res = extract_cv(pdf_path)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        latencies_ms.append(elapsed_ms)
-
-        if res.is_valid:
-            valid_count += 1
-            char_counts.append(len(res.markdown_text))
-        else:
-            reason = (res.error_message or "unknown").split(":")[0].strip()
-            error_reasons[reason] = error_reasons.get(reason, 0) + 1
 
         rep = res.parse_report
-        page_counts.append(rep.page_count)
-        if rep.is_parseable:
-            parseable_count += 1
-        if rep.has_two_columns:
-            two_col_count += 1
-        if rep.garbled_count > 0:
-            garbled_any_count += 1
-
         checks = {c.check_id: c.status for c in rep.checks}
-        if checks.get("garbled_glyphs") in ("warn", "fail"):
-            garbled_alert_count += 1
-        if checks.get("page_count") == "warn":
-            long_page_warn_count += 1
-        if checks.get("contact_signals") == "pass":
-            contact_pass_count += 1
+        reason = None if res.is_valid else (res.error_message or "unknown").split(":")[0].strip()
 
-    total = len(pdf_files)
+        records.append({
+            "elapsed_ms": elapsed_ms,
+            "is_valid": bool(res.is_valid),
+            "markdown_chars": len(res.markdown_text) if res.is_valid else None,
+            "error_reason": reason,
+            "page_count": rep.page_count,
+            "is_parseable": bool(rep.is_parseable),
+            "has_two_columns": bool(rep.has_two_columns),
+            "garbled_any": rep.garbled_count > 0,
+            "garbled_alert": checks.get("garbled_glyphs") in ("warn", "fail"),
+            "long_page_warn": checks.get("page_count") == "warn",
+            "contact_pass": checks.get("contact_signals") == "pass",
+        })
+    return records
+
+
+def _summarize_pdf_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Tổng hợp số liệu tầng Intake từ danh sách bản ghi đã đo."""
+    latencies_ms = [float(r["elapsed_ms"]) for r in records]
+    char_counts = [float(r["markdown_chars"]) for r in records if r["markdown_chars"] is not None]
+    page_counts = [float(r["page_count"]) for r in records]
+
+    valid_count = sum(1 for r in records if r["is_valid"])
+    parseable_count = sum(1 for r in records if r["is_parseable"])
+    two_col_count = sum(1 for r in records if r["has_two_columns"])
+    garbled_any_count = sum(1 for r in records if r["garbled_any"])
+    garbled_alert_count = sum(1 for r in records if r["garbled_alert"])
+    long_page_warn_count = sum(1 for r in records if r["long_page_warn"])
+    contact_pass_count = sum(1 for r in records if r["contact_pass"])
+
+    error_reasons: Dict[str, int] = {}
+    for r in records:
+        if r["error_reason"]:
+            error_reasons[r["error_reason"]] = error_reasons.get(r["error_reason"], 0) + 1
+
+    total = len(records)
     sorted_lat = sorted(latencies_ms)
     return {
         "total_pdfs": total,
@@ -136,8 +140,8 @@ def _evaluate_pdf_folder(pdf_files: List[Path]) -> Dict[str, Any]:
         "long_page_warn_pct": round((long_page_warn_count / total) * 100.0, 2) if total else 0.0,
         "contact_pass_count": contact_pass_count,
         "contact_pass_pct": round((contact_pass_count / total) * 100.0, 2) if total else 0.0,
-        "mean_pages": _mean([float(x) for x in page_counts]),
-        "mean_markdown_chars": _mean([float(x) for x in char_counts]),
+        "mean_pages": _mean(page_counts),
+        "mean_markdown_chars": _mean(char_counts),
         "latency_ms_mean": _mean(latencies_ms),
         "latency_ms_p50": _percentile(sorted_lat, 0.50),
         "latency_ms_p95": _percentile(sorted_lat, 0.95),
@@ -147,15 +151,16 @@ def _evaluate_pdf_folder(pdf_files: List[Path]) -> Dict[str, Any]:
 
 
 def run_group_1_intake() -> Dict[str, Any]:
-    """Đo tầng Intake trên toàn bộ 934 PDF Việt Nam (515 IT + 419 Non-IT)."""
+    """Đo tầng Intake một lượt trên toàn bộ 934 PDF Việt Nam (515 IT + 419 Non-IT)."""
     it_pdfs = sorted((VN_PDF_DIR / "it_domain").glob("*.pdf"))
     non_it_pdfs = sorted((VN_PDF_DIR / "non_it_domain").glob("*.pdf"))
-    all_pdfs = it_pdfs + non_it_pdfs
+    it_records = _measure_pdf_folder(it_pdfs)
+    non_it_records = _measure_pdf_folder(non_it_pdfs)
     return {
         "dataset_path": str(VN_PDF_DIR.relative_to(ROOT_DIR)),
-        "it_domain": _evaluate_pdf_folder(it_pdfs),
-        "non_it_domain": _evaluate_pdf_folder(non_it_pdfs),
-        "all_pdfs": _evaluate_pdf_folder(all_pdfs),
+        "it_domain": _summarize_pdf_records(it_records),
+        "non_it_domain": _summarize_pdf_records(non_it_records),
+        "all_pdfs": _summarize_pdf_records(it_records + non_it_records),
     }
 
 

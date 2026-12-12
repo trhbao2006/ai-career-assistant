@@ -87,8 +87,11 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 |   |-- test_database.py            # Unit test SQLite cache va lich su khong lam hong file goc
 |   |-- test_e2e_app.py             # E2E Streamlit AppTest + tuy chon live Gemini test
 |   `-- test_acceptance_3layer.py   # Kiem thu nghiem thu he thong 3 lop phan hoi
+|-- scripts/
+|   `-- benchmark_v2.py             # Kich ban thuc nghiem dinh luong 3 nhom cho v2 + 3 lop
 `-- docs/
     |-- bao_cao_tien_do.md          # Bao cao tien do du an theo tung giai doan
+    |-- benchmark_v2_results.json   # Ket qua thuc nghiem dinh luong v2 (3 nhom)
     `-- archive/                    # Luu tru cuc bo cac ban thao .docx cu (duoc gitignore)
 ```
 
@@ -145,4 +148,31 @@ Chạy kiểm thử E2E với Gemini API thật (tốn quota API):
 ```powershell
 $env:RUN_LIVE_LLM_TEST="true"
 .\venv\Scripts\python.exe -m pytest tests/test_e2e_app.py -k live -v -s
+```
+
+---
+
+## 6. Kết quả thực nghiệm định lượng (v2 + 3 lớp)
+
+Hệ thống được đánh giá định lượng qua 3 nhóm thực nghiệm tại `scripts/benchmark_v2.py` (kết quả gốc trong `docs/benchmark_v2_results.json` và phân tích chi tiết ở `docs/bao_cao_tien_do.md` Mục 10):
+
+- **Nhóm 1 - Tầng Intake (`core/intake.py`, toàn bộ 934 PDF Việt Nam trong `dataset/vn_real_pdfs/`: 515 IT + 419 Non-IT)**:
+  - `934 / 934` (`100.00%`) đọc hợp lệ; `905 / 934` (`96.90%`) đạt `ATS Parse Check`; **`738 / 934` (`79.01%`)** phát hiện bố cục 2 cột (`75.73%` IT, `83.05%` Non-IT); `460 / 934` (`49.25%`) cảnh báo glyph/icon lạ.
+  - Độ trễ xử lý trung bình **`115.16 ms/CV`**, trung vị `P50 = 37.71 ms`, `P95 = 477.54 ms`, `Max = 4,297.10 ms`.
+- **Nhóm 2 - Tầng ATS Scorer Lớp 1 & Highlight Lớp 2 (24 cặp CV-JD, lặp 10 lần = 240 lượt chấm)**:
+  - Độ lệch lặp = **`0.0`** trên toàn bộ `24` cặp; ánh xạ Highlight Lớp 2 chính xác **`340 / 340` lỗi (`100.0%`)**.
+  - Bộ 12 kịch bản kiểm soát đa ngành: `strong_match` TB **`98.67`**, `keyword_stuffing` TB `91.23` (bắt `6.0` kỹ năng nhồi/CV), `missing_metrics_weak_writing` TB **`64.90`** (`content_score = 16.67`), `cross_domain_mismatch` TB **`24.50`** (`jd_match_score = 0.00`).
+  - Bộ phân tầng 12 cặp thực tế từ `dataset/ats_fit_benchmark/test.csv` (`seed=42`): điểm tổng tăng đơn điệu **`12.12` (`No Fit`) -> `29.02` (`Potential Fit`) -> `34.00` (`Good Fit`)**, riêng **Khớp JD** tăng `1.75 -> 10.32 -> 20.72` (gấp `11.8` lần giữa `No Fit` và `Good Fit`).
+- **Nhóm 3 - Hiệu năng Cache SQLite (`llm_cache`) & Chất lượng AI Rewrite Lớp 3 (6 CV PDF thật)**:
+  - Cache Hit giúp giảm **`99.93%`** độ trễ Parse CV+JD (`7,415.56 ms -> 5.14 ms`, nhanh hơn **`1,442.7x`**) và rút ngắn **`67.51%`** tổng thời gian quy trình (`10,746.98 ms -> 3,491.57 ms`, do bước `AI Rewrite` vẫn gọi Gemini trực tiếp ở mỗi lượt).
+  - Kiểm duyệt thủ công `6` đoạn `improved_summary` và `23` câu `bullet_rewrites`: **`23 / 23` (`100.00%`)** tuân thủ STAR / Google XYZ và không bịa số liệu mới, **`18 / 18` (`100.00%`)** câu gốc thiếu số có placeholder hướng dẫn điền số liệu, `6 / 6` Tóm tắt không ngôi thứ nhất & không bịa số (`5 / 6` bám sát hoàn toàn kỹ năng thật).
+
+Tái lập thực nghiệm:
+
+```powershell
+# Chay Nhom 1 (khong ton quota LLM)
+.\venv\Scripts\python.exe scripts/benchmark_v2.py --group 1
+
+# Chay day du ca 3 nhom (yeu cau GEMINI_API_KEY)
+.\venv\Scripts\python.exe scripts/benchmark_v2.py --group all
 ```

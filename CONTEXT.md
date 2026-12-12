@@ -35,6 +35,7 @@ Tệp này lưu ngữ cảnh kỹ thuật ngắn gọn để bất kỳ phiên l
 - **8 tệp kiểm thử (`tests/`)**:
   - `test_intake.py`, `test_parsers.py`, `test_ats_scorer.py`, `test_cv_highlighter.py`, `test_llm_advisor.py`, `test_database.py`, `test_e2e_app.py`, `test_acceptance_3layer.py`.
 - **CI (`.github/workflows/ci.yml`)**: chạy trên `ubuntu-latest`, Python `3.11`, thực thi `flake8` (`E9,F63,F7,F82`) và `pytest -v`.
+- **Thực nghiệm định lượng (`scripts/benchmark_v2.py`, `docs/benchmark_v2_results.json`)**: Bộ kịch bản tái lập và số liệu đo 3 nhóm cho v2 (Intake trên `934` PDF Việt Nam: TB `115.16 ms/CV`, `79.01%` bố cục 2 cột; ATS Scorer & Highlight Lớp 2 trên `24` cặp CV-JD: độ lệch lặp `0.0`, ánh xạ `340/340` lỗi; Cache SHA-256 giảm `99.93%` độ trễ Parse và `23/23` câu AI Rewrite tuân thủ STAR/Google XYZ; chi tiết tại `docs/bao_cao_tien_do.md` Mục 10).
 - **Tệp dữ liệu/tài liệu cục bộ được gitignore**:
   - `data/career_assistant.db`: cơ sở dữ liệu runtime cục bộ (giữ nguyên, không xóa hoặc commit).
   - `dataset/`: bộ dữ liệu CV thử nghiệm cục bộ.

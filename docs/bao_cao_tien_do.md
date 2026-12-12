@@ -429,8 +429,8 @@ Sau khi hoàn tất Giai đoạn 3 (`6fa39cf`), dự án tiếp tục được t
 | Tỷ lệ nhận diện tín hiệu liên hệ (Email/SĐT) | 354 / 515 (68.74%) | 369 / 419 (88.07%) | 723 / 934 (77.41%) |
 | Số trang trung bình | 2.69 trang | 2.08 trang | 2.42 trang |
 | Độ dài Markdown trung bình | 4,104.40 ký tự | 2,850.92 ký tự | 3,542.08 ký tự |
-| Độ trễ trung bình (`Mean`) | 94.22 ms/CV | 190.74 ms/CV | **149.39 ms/CV** |
-| Độ trễ trung vị (`P50`) / `P95` / `Max` | 49.58 / 388.64 / 1,403.29 ms | 85.85 / 673.64 / 3,487.71 ms | **56.10 / 643.10 / 3,624.24 ms** |
+| Độ trễ trung bình (`Mean`) | 61.91 ms/CV | 180.62 ms/CV | **115.16 ms/CV** |
+| Độ trễ trung vị (`P50`) / `P95` / `Max` | 24.48 / 252.45 / 1,384.79 ms | 68.48 / 742.98 / 4,297.10 ms | **37.71 / 477.54 / 4,297.10 ms** |
 
 **Nhận xét khoa học tầng Intake:**
 1. **Bảo vệ thiết kế đọc 2 cột + lọc PUA trước khi đưa vào LLM:** Có tới **79.01%** CV PDF thật của người Việt dùng bố cục 2 cột (nhóm Non-IT lên tới **83.05%**) và **49.25%** chứa glyph/icon font đặc thù (PUA/emoji từ Canva/TopCV). Việc sắp xếp lại block theo tọa độ Header -> Cột trái -> Cột phải và làm sạch PUA ở `core/intake.py` là điều kiện bắt buộc để tránh dính chữ giữa 2 cột trước khi Gemini bóc tách JSON.
@@ -460,6 +460,7 @@ Sau khi hoàn tất Giai đoạn 3 (`6fa39cf`), dự án tiếp tục được t
 **Nhận xét khoa học tầng ATS Scorer & Highlight Lớp 2:**
 1. **Tính tất định và độ chính xác ánh xạ đạt tuyệt đối:** Trên toàn bộ `24` cặp CV-JD lặp lại `10` lần (`240` lượt chấm), sai số lặp tối đa bằng **`0.0` điểm**. Bộ `cv_highlighter.py` (Lớp 2) ánh xạ chính xác **`340 / 340` lỗi (100.0%)** lên đúng từng dòng CV (`47/47` ở Bộ 2A và `293/293` ở Bộ 2B).
 2. **Xu hướng phân tách rõ trên tập dữ liệu thực tế ngoài:** Điểm tổng tăng đơn điệu theo đúng nhãn thực tế (`12.12 -> 29.02 -> 34.00`), riêng nhóm **Điểm Khớp JD** tăng gấp **11.8 lần** từ `No Fit (1.75)` lên `Good Fit (20.72)`. Ở Bộ 2A, nhóm trái ngành có trình bày tốt được tách rõ giữa hình thức (`ATS=100.0`, `Content=95.0`) và mức độ phù hợp công việc (`JD Match=0.0`).
+   - *Lưu ý minh bạch về mẫu `Potential Fit`:* Trong 4 cặp được chọn ngẫu nhiên, cặp `b3b05e268cbf_5413a7faee5b` trích xuất rỗng danh sách `keywords`/`skills` (`null`), khiến `core/ats_scorer.py` tự động kích hoạt tái phân phối trọng số động mà không tính 2 trụ cột này (đẩy điểm tổng lên `50.1`), đồng thời giá trị trung bình `Keyword Match (1.50%)` và `Skills Coverage (2.03%)` của nhóm này được tính trên 3 cặp hợp lệ còn lại.
 3. **Hai hạn chế phát hiện trung thực từ thực nghiệm (cơ sở cải tiến tiếp theo):**
    - Trong `keyword_stuffing`, bộ đếm phát hiện chính xác trung bình `6.0` kỹ năng bị nhồi mỗi CV và trừ `skills_coverage` từ `93.33` xuống `72.50`, nhưng trụ cột `keyword_match` (40%) vẫn tính khớp nguyên từ trên toàn văn bản (`100.0%`) khiến tổng điểm còn cao (`91.23`). Có thể bổ sung hệ số giảm điểm ngay tại `keyword_match` nếu từ khóa chỉ nằm ở mục Skills.
    - Trên `ats_fit_benchmark`, điểm tuyệt đối nhóm `Good Fit` mới đạt TB `34.00` do văn bản gốc bị mất định dạng tiêu đề/cấu trúc và nguyên tắc so khớp nguyên từ theo ranh giới từ (exact word-boundary) chấm khắt khe đúng phong cách ATS truyền thống hơn so với độ tương đồng ngữ nghĩa mềm.
@@ -481,6 +482,8 @@ Sau khi hoàn tất Giai đoạn 3 (`6fa39cf`), dự án tiếp tục được t
 | `cv5_ketoan_vi` (Kế toán, VI) | 43.0 | 25.99 | 4,377.93 | 5.11 | 856.7x | 12.25 | 2,741.91 | 7,158.08 -> 3,000.51 | -58.08% |
 | `cv6_marketing_vi` (Marketing, VI) | 20.5 | 442.96 | 3,521.72 | 3.89 | 904.9x | 11.44 | 2,659.28 | 6,635.39 -> 3,178.52 | -52.10% |
 | **Trung bình (6 CV thật)** | **50.70** | **198.53** | **7,415.56** | **5.14** | **1,442.7x** | **24.60** | **3,108.28** | **10,746.98 -> 3,491.57** | **-67.51%** |
+
+> *Ghi chú phạm vi cache:* `llm_cache` chỉ áp dụng cho tầng Parse CV/JD (`core/parsers.py`), trong khi tầng `AI Rewrite` (`core/llm_advisor.py`) vẫn gọi Gemini trực tiếp ở cả hai lượt (đạt TB `3,108.28 ms` ở lượt Miss và `3,282.16 ms` ở lượt Hit), giải thích vì sao thời gian tổng lượt Hit là `3,491.57 ms` (`Intake + Parse Hit + L1+L2 + Rewrite Hit`).
 
 #### Bảng 10.3B - Kiểm định thủ công chất lượng AI Rewrite Lớp 3 (6 đoạn `improved_summary` + 23 câu `bullet_rewrites`)
 

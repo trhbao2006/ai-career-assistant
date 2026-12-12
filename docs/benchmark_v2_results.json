@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T22:40:13+07:00",
+  "generated_at": "2026-12-12T22:47:35+07:00",
   "group_1_intake": {
     "dataset_path": "dataset\\vn_real_pdfs",
     "it_domain": {
@@ -20,10 +20,10 @@
       "contact_pass_pct": 68.74,
       "mean_pages": 2.69,
       "mean_markdown_chars": 4104.4,
-      "latency_ms_mean": 94.22,
-      "latency_ms_p50": 49.58,
-      "latency_ms_p95": 388.64,
-      "latency_ms_max": 1403.29,
+      "latency_ms_mean": 61.91,
+      "latency_ms_p50": 24.48,
+      "latency_ms_p95": 252.45,
+      "latency_ms_max": 1384.79,
       "error_reasons": {}
     },
     "non_it_domain": {
@@ -44,10 +44,10 @@
       "contact_pass_pct": 88.07,
       "mean_pages": 2.08,
       "mean_markdown_chars": 2850.92,
-      "latency_ms_mean": 190.74,
-      "latency_ms_p50": 85.85,
-      "latency_ms_p95": 673.64,
-      "latency_ms_max": 3487.71,
+      "latency_ms_mean": 180.62,
+      "latency_ms_p50": 68.48,
+      "latency_ms_p95": 742.98,
+      "latency_ms_max": 4297.1,
       "error_reasons": {}
     },
     "all_pdfs": {
@@ -68,10 +68,10 @@
       "contact_pass_pct": 77.41,
       "mean_pages": 2.42,
       "mean_markdown_chars": 3542.08,
-      "latency_ms_mean": 149.39,
-      "latency_ms_p50": 56.1,
-      "latency_ms_p95": 643.1,
-      "latency_ms_max": 3624.24,
+      "latency_ms_mean": 115.16,
+      "latency_ms_p50": 37.71,
+      "latency_ms_p95": 477.54,
+      "latency_ms_max": 4297.1,
       "error_reasons": {}
     }
   },
