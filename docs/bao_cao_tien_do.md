@@ -402,3 +402,97 @@ Sau khi hoàn tất Giai đoạn 3 (`6fa39cf`), dự án tiếp tục được t
 3. `c9dec42` - `test(acceptance)`: bổ sung bộ kiểm thử nghiệm thu `tests/test_acceptance_3layer.py`
 4. `d64fdc7` - `refactor(ui): remove sample JDs and require user-provided JD`
 5. Commit Task 4.1 hiện tại - đồng bộ `README.md`, `CONTEXT.md`, `TASKS_TRACKER.md`, `docs/bao_cao_tien_do.md` và lưu trữ hai tệp `.docx` cũ vào `docs/archive/`
+
+
+---
+
+## 10. Thực nghiệm Định lượng Phiên bản v2 + 3 Lớp Phản hồi
+
+- **Môi trường & Kịch bản thực nghiệm:** Python `3.14.8` trên Windows, toàn bộ mã thực nghiệm tái lập tại [`scripts/benchmark_v2.py`](../scripts/benchmark_v2.py) và kết quả gốc lưu tại [`docs/benchmark_v2_results.json`](./benchmark_v2_results.json) (chạy ngày `2026-12-12`).
+- **Model Gemini sử dụng thực tế qua cơ chế dự phòng của `GeminiClient`:** `gemini-3.6-flash` và `gemini-3.5-flash-lite`.
+
+---
+
+### 10.1. Thực nghiệm Nhóm 1 - Tầng Intake (`core/intake.py`) trên 934 PDF Việt Nam
+
+#### Bảng 10.1 - Thống kê đọc và kiểm tra ATS Parse Check trên 934 CV PDF Việt Nam (`dataset/vn_real_pdfs/`)
+
+Đo toàn bộ `934` tệp CV PDF thật trong `dataset/vn_real_pdfs/` (`515` IT + `419` Non-IT) nhằm kiểm chứng hiệu năng bóc tách Markdown, xử lý bố cục 2 cột và phát hiện lỗi ATS Parse Check:
+
+| Chỉ số đo đạc | `it_domain` (515 PDF) | `non_it_domain` (419 PDF) | Tổng hợp (934 PDF) |
+| :--- | :---: | :---: | :---: |
+| Số tệp đọc hợp lệ (`is_valid`) | **515 / 515 (100.00%)** | **419 / 419 (100.00%)** | **934 / 934 (100.00%)** |
+| Tỷ lệ đạt `ATS Parse Check` (`is_parseable`) | 497 / 515 (96.50%) | 408 / 419 (97.37%) | **905 / 934 (96.90%)** |
+| Tỷ lệ phát hiện bố cục 2 cột (`has_two_columns`) | 390 / 515 (75.73%) | **348 / 419 (83.05%)** | **738 / 934 (79.01%)** |
+| Tỷ lệ cảnh báo glyph/icon lạ (`garbled_glyphs`) | 245 / 515 (47.57%) | 215 / 419 (51.31%) | **460 / 934 (49.25%)** |
+| Tỷ lệ cảnh báo CV dài `> 2` trang (`page_count`) | 261 / 515 (50.68%) | 108 / 419 (25.78%) | 369 / 934 (39.51%) |
+| Tỷ lệ nhận diện tín hiệu liên hệ (Email/SĐT) | 354 / 515 (68.74%) | 369 / 419 (88.07%) | 723 / 934 (77.41%) |
+| Số trang trung bình | 2.69 trang | 2.08 trang | 2.42 trang |
+| Độ dài Markdown trung bình | 4,104.40 ký tự | 2,850.92 ký tự | 3,542.08 ký tự |
+| Độ trễ trung bình (`Mean`) | 94.22 ms/CV | 190.74 ms/CV | **149.39 ms/CV** |
+| Độ trễ trung vị (`P50`) / `P95` / `Max` | 49.58 / 388.64 / 1,403.29 ms | 85.85 / 673.64 / 3,487.71 ms | **56.10 / 643.10 / 3,624.24 ms** |
+
+**Nhận xét khoa học tầng Intake:**
+1. **Bảo vệ thiết kế đọc 2 cột + lọc PUA trước khi đưa vào LLM:** Có tới **79.01%** CV PDF thật của người Việt dùng bố cục 2 cột (nhóm Non-IT lên tới **83.05%**) và **49.25%** chứa glyph/icon font đặc thù (PUA/emoji từ Canva/TopCV). Việc sắp xếp lại block theo tọa độ Header -> Cột trái -> Cột phải và làm sạch PUA ở `core/intake.py` là điều kiện bắt buộc để tránh dính chữ giữa 2 cột trước khi Gemini bóc tách JSON.
+2. **Giá trị của ATS Parse Check:** Có `29 / 934` PDF (`3.10%`) không đạt `is_parseable` do tỷ lệ glyph lỗi font vượt ngưỡng `2%`, và `22.59%` CV thiếu tín hiệu email/SĐT dạng text thuần (một phần do tập dữ liệu gốc che thông tin cá nhân hoặc đặt icon liên hệ dạng ảnh).
+
+---
+
+### 10.2. Thực nghiệm Nhóm 2 - Tầng ATS Scorer (Lớp 1), Ánh xạ lỗi (Lớp 2) và Tính tất định
+
+#### Bảng 10.2A - Kết quả trên 12 kịch bản kiểm soát đa ngành (Backend, Data Analyst, Digital Marketing - 4 nhóm x 3 cặp)
+
+| Nhóm kịch bản | Số cặp | Điểm Tổng TB (Min - Max) | Điểm Khớp JD (75%) | Điểm ATS (15%) | Điểm Nội dung (10%) | Skills Coverage TB | Kỹ năng nhồi TB (`unverified`) | Khớp Highlight Lớp 2 | Độ lệch lặp 10 lần |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `strong_match` (Đúng ngành, đủ số liệu) | 3 | **98.67** (98.0 - 100.0) | 98.20 | 100.00 | 100.00 | 93.33 | 0.0 | 1 / 1 (100.0%) | **0.0** |
+| `missing_metrics_weak_writing` (Thiếu số, câu yếu) | 3 | **64.90** (64.4 - 65.2) | 66.53 | 88.90 | **16.67** | 81.10 | 0.0 | 31 / 31 (100.0%) | **0.0** |
+| `keyword_stuffing` (Nhồi kỹ năng ở mục Skills) | 3 | **91.23** (89.7 - 93.0) | 92.63 | 100.00 | 67.23 | **72.50** | **6.0** | 11 / 11 (100.0%) | **0.0** |
+| `cross_domain_mismatch` (Trái ngành hoàn toàn) | 3 | **24.50** (24.5 - 24.5) | **0.00** | 100.00 | 95.00 | 0.00 | 0.0 | 4 / 4 (100.0%) | **0.0** |
+
+#### Bảng 10.2B - Kết quả phân tầng trên 12 cặp thực tế từ `dataset/ats_fit_benchmark/test.csv` (`seed=42`, parse qua GeminiClient)
+
+| Nhãn thực tế (Ground Truth) | Số cặp | Điểm Tổng TB (Min - Max) | Điểm Khớp JD (75%) | Điểm ATS (15%) | Điểm Nội dung (10%) | Keyword Match TB | Skills Coverage TB | Khớp Highlight Lớp 2 | Độ lệch lặp 10 lần |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `No Fit` | 4 | **12.12** (2.4 - 23.1) | **1.75** | 57.30 | 53.75 | 1.55% | 3.50% | 59 / 59 (100.0%) | **0.0** |
+| `Potential Fit` | 4 | **29.02** (20.2 - 50.1) | **10.32** | 78.80 | 57.00 | 1.50% | 2.03% | 125 / 125 (100.0%) | **0.0** |
+| `Good Fit` | 4 | **34.00** (20.1 - 50.3) | **20.72** | 86.70 | 54.12 | 23.32% | 20.20% | 109 / 109 (100.0%) | **0.0** |
+
+**Nhận xét khoa học tầng ATS Scorer & Highlight Lớp 2:**
+1. **Tính tất định và độ chính xác ánh xạ đạt tuyệt đối:** Trên toàn bộ `24` cặp CV-JD lặp lại `10` lần (`240` lượt chấm), sai số lặp tối đa bằng **`0.0` điểm**. Bộ `cv_highlighter.py` (Lớp 2) ánh xạ chính xác **`340 / 340` lỗi (100.0%)** lên đúng từng dòng CV (`47/47` ở Bộ 2A và `293/293` ở Bộ 2B).
+2. **Xu hướng phân tách rõ trên tập dữ liệu thực tế ngoài:** Điểm tổng tăng đơn điệu theo đúng nhãn thực tế (`12.12 -> 29.02 -> 34.00`), riêng nhóm **Điểm Khớp JD** tăng gấp **11.8 lần** từ `No Fit (1.75)` lên `Good Fit (20.72)`. Ở Bộ 2A, nhóm trái ngành có trình bày tốt được tách rõ giữa hình thức (`ATS=100.0`, `Content=95.0`) và mức độ phù hợp công việc (`JD Match=0.0`).
+3. **Hai hạn chế phát hiện trung thực từ thực nghiệm (cơ sở cải tiến tiếp theo):**
+   - Trong `keyword_stuffing`, bộ đếm phát hiện chính xác trung bình `6.0` kỹ năng bị nhồi mỗi CV và trừ `skills_coverage` từ `93.33` xuống `72.50`, nhưng trụ cột `keyword_match` (40%) vẫn tính khớp nguyên từ trên toàn văn bản (`100.0%`) khiến tổng điểm còn cao (`91.23`). Có thể bổ sung hệ số giảm điểm ngay tại `keyword_match` nếu từ khóa chỉ nằm ở mục Skills.
+   - Trên `ats_fit_benchmark`, điểm tuyệt đối nhóm `Good Fit` mới đạt TB `34.00` do văn bản gốc bị mất định dạng tiêu đề/cấu trúc và nguyên tắc so khớp nguyên từ theo ranh giới từ (exact word-boundary) chấm khắt khe đúng phong cách ATS truyền thống hơn so với độ tương đồng ngữ nghĩa mềm.
+
+---
+
+### 10.3. Thực nghiệm Nhóm 3 - Hiệu năng Cache (`llm_cache`) & Kiểm định Chất lượng AI Rewrite (Lớp 3)
+
+Đo trực tiếp trên **6 tệp CV PDF thật** đa ngành, song ngữ Việt-Anh (Lượt 1 chạy trên SQLite DB tạm rỗng hoàn toàn để đo **Cache Miss**, Lượt 2 chạy lại trên chính DB đó để đo **Cache Hit** tại tầng Parse):
+
+#### Bảng 10.3A - Hiệu năng Cache SQLite SHA-256 trên 6 CV PDF thật (đơn vị: ms)
+
+| Mã CV & Ngành | Điểm ATS | Intake | Parse CV+JD (Miss) | Parse CV+JD (Hit) | Tốc độ Parse | L1+L2 | Rewrite L3 (Miss) | Tổng (Miss -> Hit) | Giảm tổng độ trễ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `cv1_backend_vi` (IT Backend, VI) | 61.4 | 420.75 | 9,640.18 | 4.84 | 1,993.1x | 50.50 | 3,178.73 | 13,290.18 -> 4,257.55 | -67.96% |
+| `cv2_fullstack_en` (Fullstack, EN) | 56.3 | 131.35 | 4,350.14 | 5.81 | 749.1x | 25.38 | 3,034.87 | 7,541.76 -> 3,427.60 | -54.55% |
+| `cv3_java_backend_en` (Java, EN) | 81.9 | 100.48 | 18,077.83 | 6.17 | 2,929.6x | 21.19 | 3,644.43 | 21,843.93 -> 3,602.56 | -83.51% |
+| `cv4_cs_ai_to_da` (AI -> Data, EN) | 41.1 | 69.66 | 4,525.57 | 5.04 | 898.7x | 26.83 | 3,390.46 | 8,012.53 -> 3,482.65 | -56.54% |
+| `cv5_ketoan_vi` (Kế toán, VI) | 43.0 | 25.99 | 4,377.93 | 5.11 | 856.7x | 12.25 | 2,741.91 | 7,158.08 -> 3,000.51 | -58.08% |
+| `cv6_marketing_vi` (Marketing, VI) | 20.5 | 442.96 | 3,521.72 | 3.89 | 904.9x | 11.44 | 2,659.28 | 6,635.39 -> 3,178.52 | -52.10% |
+| **Trung bình (6 CV thật)** | **50.70** | **198.53** | **7,415.56** | **5.14** | **1,442.7x** | **24.60** | **3,108.28** | **10,746.98 -> 3,491.57** | **-67.51%** |
+
+#### Bảng 10.3B - Kiểm định thủ công chất lượng AI Rewrite Lớp 3 (6 đoạn `improved_summary` + 23 câu `bullet_rewrites`)
+
+| Tiêu chí kiểm định | Số đạt / Tổng | Tỷ lệ | Chi tiết kiểm duyệt thủ công từng trường hợp |
+| :--- | :---: | :---: | :--- |
+| Khai báo và tuân thủ cấu trúc `STAR` / `Google XYZ` | **23 / 23** | **100.00%** | `17` câu `Google XYZ`, `6` câu `STAR`; `0` câu mở đầu thụ động; `0` câu dùng ngôi thứ nhất; `23/23` có `metric_hint` |
+| Không bịa đặt số liệu mới trong `bullet_rewrites` | **23 / 23** | **100.00%** | Tự động gắn cờ 1 câu (`cv2_fullstack_en` #1 dùng số `6`); kiểm duyệt thủ công xác nhận câu gốc liệt kê đúng 6 hệ sinh thái (`TOGASHI, PET, KALIB, GOT, YOBO, SAIKEN`), không phải số bịa |
+| Dùng thẻ placeholder khi câu gốc thiếu số liệu | **18 / 18** | **100.00%** | `17/18` dùng đúng tiền tố `[điền số liệu: ...]` (`94.44%`), `1/18` biến thể `[điền số lượng: ...]` (`cv6_marketing_vi` #1). Ghi nhận `3/18` câu có kèm số ví dụ minh họa bên trong ngoặc (`95%`, `100%`) |
+| Đoạn Tóm tắt (`improved_summary`) không ngôi thứ nhất & không bịa số | **6 / 6** | **100.00%** | Không xuất hiện đại từ `Tôi/Mình/I`; không có con số mới ngoài CV gốc |
+| Đoạn Tóm tắt (`improved_summary`) bám sát tuyệt đối kỹ năng thật | **5 / 6** | **83.33%** | `1/6` trường hợp trái ngành (`cv6_marketing_vi`, điểm ATS `20.5/100`) đưa cụm định hướng *"hướng tới việc ứng dụng các kỹ năng Digital Marketing, Facebook Ads, Google Ads và SEO"* theo JD, cần lưu ý không để người đọc hiểu nhầm đã có sẵn |
+
+**Kết luận thực nghiệm v2 + 3 lớp:**
+- Cơ chế `llm_cache` bằng mã SHA-256 trong SQLite giảm **99.93%** độ trễ ở tầng Parse (`7,415.56 ms -> 5.14 ms`, nhanh hơn **1,442.7 lần**), giúp rút ngắn **67.51%** thời gian chờ toàn quy trình khi người dùng thay đổi JD hoặc đối chiếu lại CV.
+- Toàn bộ thuật toán Lớp 1 và Lớp 2 chạy trung bình chỉ **`24.60 ms/CV`**, đạt độ chính xác ánh xạ **`100.0%`** và độ lệch lặp **`0.0`**.
+- AI Rewrite Lớp 3 tuân thủ **`100.0%`** cấu trúc STAR/Google XYZ và **`100.0%`** không bịa số liệu mới trên 23 câu kiểm tra thực tế.
