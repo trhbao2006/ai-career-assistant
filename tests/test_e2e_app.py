@@ -9,7 +9,8 @@ import docx
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from app import BUILTIN_SAMPLE_JDS, record_to_view_payload, run_cv_jd_evaluation
+import app
+from app import record_to_view_payload, run_cv_jd_evaluation
 from core.database import get_analysis_by_id, list_analyses
 from core.schemas import (
     ATSScoreResult,
@@ -26,6 +27,19 @@ from core.schemas import (
 ROOT_DIR = Path(__file__).resolve().parent.parent
 APP_PATH = ROOT_DIR / "app.py"
 SAMPLE_PDF = Path(__file__).resolve().parent / "CV Test" / "CV_backend_1.pdf"
+
+_TEST_BACKEND_JD = (
+    "Vị trí: Backend Developer (Fresher - Junior)\n"
+    "- Thành thạo Python (FastAPI/Django) hoặc Node.js / Java (Spring Boot).\n"
+    "- Kinh nghiệm làm việc với cơ sở dữ liệu PostgreSQL / MySQL, Redis và thiết kế RESTful API.\n"
+    "- Nắm vững Git, Docker, viết Unit Test và tối ưu hiệu năng truy vấn."
+)
+
+_TEST_ACCOUNTING_JD = (
+    "Vị trí: Kế toán Tổng hợp\n"
+    "- Thực hiện hạch toán chứng từ, kê khai thuế GTGT/TNDN và lập báo cáo tài chính định kỳ.\n"
+    "- Thành thạo phần mềm kế toán MISA, Excel nâng cao và nắm vững chuẩn mực kế toán Việt Nam (VAS)."
+)
 
 
 class _MockE2ELLMClient:
@@ -89,7 +103,7 @@ def test_e2e_pipeline_pdf_with_mock_llm_and_cache(tmp_path: Path) -> None:
     db_file = tmp_path / "e2e.db"
     mock_llm = _MockE2ELLMClient()
     pdf_bytes = SAMPLE_PDF.read_bytes()
-    jd_text = BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"]
+    jd_text = _TEST_BACKEND_JD
 
     res1 = run_cv_jd_evaluation(
         file_bytes=pdf_bytes,
@@ -144,7 +158,7 @@ def test_e2e_pipeline_docx_support(tmp_path: Path) -> None:
     res = run_cv_jd_evaluation(
         file_bytes=buf.getvalue(),
         file_name="ke_toan_lan.docx",
-        jd_text=BUILTIN_SAMPLE_JDS["Tài chính - Kế toán Tổng hợp (Mẫu VI)"],
+        jd_text=_TEST_ACCOUNTING_JD,
         db_path=db_file,
         llm_client=mock_llm,
         use_cache=False,
@@ -168,7 +182,7 @@ def test_e2e_guardrails_missing_jd_invalid_file_missing_key(
     r_bad_file = run_cv_jd_evaluation(
         b"not a valid pdf",
         "bad.pdf",
-        BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        _TEST_BACKEND_JD,
         api_key="dummy-key",
         db_path=db_file,
     )
@@ -179,7 +193,7 @@ def test_e2e_guardrails_missing_jd_invalid_file_missing_key(
     r_no_key = run_cv_jd_evaluation(
         pdf_bytes,
         "cv.pdf",
-        BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        _TEST_BACKEND_JD,
         api_key=None,
         db_path=db_file,
     )
@@ -200,17 +214,23 @@ def test_streamlit_app_renders_landing_and_result_view(
     monkeypatch.setattr("app.DEFAULT_DB_PATH", isolated_db)
     monkeypatch.setattr("core.database.DEFAULT_DB_PATH", isolated_db)
 
+    assert not hasattr(app, "BUILTIN_SAMPLE_JDS")
+    assert not hasattr(app, "load_sample_jds")
+
     at = AppTest.from_file(str(APP_PATH), default_timeout=20)
     at.run()
     assert not at.exception
     assert len(at.title) == 1
+    assert len(at.selectbox) == 0
+    landing_md = "\n".join(el.value for el in at.markdown)
+    assert "JD mẫu" not in landing_md
 
     # Kiểm tra render trạng thái sau khi đã đánh giá xong (3 Tabs + biểu đồ + nút tải)
     mock_llm = _MockE2ELLMClient()
     result = run_cv_jd_evaluation(
         file_bytes=SAMPLE_PDF.read_bytes(),
         file_name=SAMPLE_PDF.name,
-        jd_text=BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        jd_text=_TEST_BACKEND_JD,
         db_path=isolated_db,
         llm_client=mock_llm,
     )
@@ -291,7 +311,7 @@ def test_e2e_live_gemini_optional(tmp_path: Path) -> None:
     res = run_cv_jd_evaluation(
         file_bytes=SAMPLE_PDF.read_bytes(),
         file_name=SAMPLE_PDF.name,
-        jd_text=BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        jd_text=_TEST_BACKEND_JD,
         db_path=db_file,
         use_cache=False,
     )

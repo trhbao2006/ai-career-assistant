@@ -1,4 +1,4 @@
-"""Giao diện Web Dashboard Streamlit cho hệ thống AI Career Assistant v2."""
+"""Giao diện Web Dashboard Streamlit cho hệ thống AI Career Assistant"""
 
 import json
 from pathlib import Path
@@ -32,73 +32,6 @@ from core.schemas import (
     ParsedResume,
     WritingQualityReport,
 )
-
-SAMPLE_JDS_JSON_PATH = Path("dataset/linkedin_jds/sample_jds_by_domain.json")
-
-BUILTIN_SAMPLE_JDS: Dict[str, str] = {
-    "CNTT - Backend Developer (Mẫu VI)": (
-        "Vị trí: Backend Developer (Fresher - Junior)\n"
-        "- Thành thạo Python (FastAPI/Django) hoặc Node.js / Java (Spring Boot).\n"
-        "- Kinh nghiệm làm việc với cơ sở dữ liệu PostgreSQL / MySQL, Redis và thiết kế RESTful API.\n"
-        "- Nắm vững Git, Docker, viết Unit Test và tối ưu hiệu năng truy vấn."
-    ),
-    "Dữ liệu - Data / Business Analyst (Mẫu VI)": (
-        "Vị trí: Data Analyst / Business Analyst\n"
-        "- Thành thạo SQL truy vấn tổng hợp dữ liệu, Excel nâng cao và trực quan hóa trên Power BI hoặc Tableau.\n"
-        "- Có khả năng phân tích chỉ số KPI kinh doanh, làm sạch dữ liệu bằng Python là lợi thế.\n"
-        "- Kỹ năng thu thập yêu cầu nghiệp vụ, viết báo cáo insight và giao tiếp với các phòng ban."
-    ),
-    "Kinh tế - Digital Marketing Executive (Mẫu VI)": (
-        "Vị trí: Digital Marketing Executive\n"
-        "- Lập kế hoạch và triển khai chiến dịch quảng cáo trên Facebook Ads, Google Ads và SEO.\n"
-        "- Theo dõi chỉ số chuyển đổi ROI/ROAS bằng Google Analytics, tối ưu nội dung và ngân sách.\n"
-        "- Phối hợp với đội thiết kế xây dựng landing page và báo cáo hiệu quả hàng tuần."
-    ),
-    "Tài chính - Kế toán Tổng hợp (Mẫu VI)": (
-        "Vị trí: Kế toán Tổng hợp\n"
-        "- Thực hiện hạch toán chứng từ, kê khai thuế GTGT/TNDN và lập báo cáo tài chính định kỳ.\n"
-        "- Thành thạo phần mềm kế toán MISA, Excel nâng cao và nắm vững chuẩn mực kế toán Việt Nam (VAS).\n"
-        "- Cẩn thận, trung thực, có kinh nghiệm quyết toán thuế và đối chiếu công nợ."
-    ),
-    "Nhân sự - Chuyên viên Tuyển dụng HR (Mẫu VI)": (
-        "Vị trí: Chuyên viên Tuyển dụng (Talent Acquisition / HR)\n"
-        "- Quản lý quy trình tuyển dụng end-to-end: đăng tin, sàng lọc CV, phỏng vấn đánh giá và onboarding.\n"
-        "- Sử dụng thành thạo LinkedIn Recruiter, hệ thống ATS và các kênh tuyển dụng việc làm.\n"
-        "- Kỹ năng giao tiếp, xây dựng thương hiệu tuyển dụng và tổng hợp báo cáo chỉ số tuyển dụng."
-    ),
-}
-
-
-def _clean_ascii_punct(text: str) -> str:
-    return (text or "").replace("\u2013", "-").replace("\u2014", "-").replace("\u2022", "-").strip()
-
-
-def load_sample_jds(json_path: Path = SAMPLE_JDS_JSON_PATH) -> Dict[str, str]:
-    """Tải danh sách JD mẫu đa ngành (kết hợp mẫu tiếng Việt và trích mẫu LinkedIn JDs)."""
-    samples = dict(BUILTIN_SAMPLE_JDS)
-    path = Path(json_path)
-    if not path.exists():
-        return samples
-
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-            for domain_key, items in raw.items():
-                if not isinstance(items, list):
-                    continue
-                for item in items[:2]:
-                    if not isinstance(item, dict):
-                        continue
-                    title = _clean_ascii_punct(str(item.get("title") or ""))
-                    desc = _clean_ascii_punct(str(item.get("description") or ""))
-                    if not title or len(desc) < 40:
-                        continue
-                    label = f"{domain_key} - {title[:45]} (LinkedIn)"
-                    samples[label] = f"Position: {title}\n{desc[:1500]}"
-    except Exception:
-        pass
-    return samples
-
 
 def run_cv_jd_evaluation(
     file_bytes: bytes,
@@ -249,11 +182,6 @@ def record_to_view_payload(rec: AnalysisRecord) -> Dict[str, Any]:
         "report_markdown": report_md,
         "created_at": rec.created_at,
     }
-
-
-@st.cache_data
-def _get_cached_sample_jds() -> Dict[str, str]:
-    return load_sample_jds()
 
 
 def _format_subscore_val(val: Optional[float]) -> float:
@@ -548,13 +476,10 @@ def main() -> None:
         "chấm điểm ATS minh bạch theo chuẩn Resume Matcher và đề xuất cải thiện cụ thể."
     )
 
-    sample_jds = _get_cached_sample_jds()
     if "active_payload" not in st.session_state:
         st.session_state["active_payload"] = None
     if "jd_text_input" not in st.session_state:
         st.session_state["jd_text_input"] = ""
-    if "last_sample_choice" not in st.session_state:
-        st.session_state["last_sample_choice"] = "Tự nhập JD riêng"
 
     with st.sidebar:
         st.header("Cấu hình đánh giá")
@@ -572,19 +497,14 @@ def main() -> None:
 
         uploaded_file = st.file_uploader("1. Tải lên CV (PDF hoặc DOCX)", type=["pdf", "docx"])
 
-        sample_options = ["Tự nhập JD riêng"] + list(sample_jds.keys())
-        selected_sample = st.selectbox("2. Chọn nhanh JD mẫu đa ngành (tùy chọn)", options=sample_options)
-        if selected_sample != st.session_state["last_sample_choice"]:
-            st.session_state["last_sample_choice"] = selected_sample
-            if selected_sample in sample_jds:
-                st.session_state["jd_text_input"] = sample_jds[selected_sample]
-
         jd_text = st.text_area(
-            "3. Nội dung JD mục tiêu (bắt buộc)",
+            "2. Nội dung JD mục tiêu (bắt buộc)",
             key="jd_text_input",
-            height=170,
-            placeholder="Dán mô tả công việc (Job Description) muốn đối chiếu tại đây...",
+            height=200,
+            placeholder="Dán mô tả công việc (Job Description) muốn đối chiếu tại đây (bắt buộc)...",
         )
+        if len((jd_text or "").strip()) < MIN_JD_CHARS:
+            st.caption(f"Bắt buộc nhập nội dung JD (tối thiểu {MIN_JD_CHARS} ký tự) để hệ thống đối chiếu.")
 
         analyze_clicked = st.button(
             "Đánh giá CV theo JD",
@@ -645,7 +565,7 @@ def main() -> None:
         st.markdown(
             "1. Đảm bảo đã có `GEMINI_API_KEY` (trong tệp `.env` hoặc nhập trực tiếp ở thanh bên trái).\n"
             "2. Tải lên tệp **CV (.pdf hoặc .docx)** thuộc bất kỳ ngành nghề nào.\n"
-            "3. Dán **Job Description (JD)** mục tiêu hoặc chọn nhanh một **JD mẫu đa ngành**.\n"
+            "3. Dán **Job Description (JD)** mục tiêu của vị trí bạn muốn ứng tuyển (bắt buộc).\n"
             "4. Bấm **Đánh giá CV theo JD** để nhận đúng **3 lớp phản hồi**:\n"
             "   - **Lớp 1 - Điểm thành phần (Breakdown Score):** Tách rõ điểm Khớp JD, điểm ATS và điểm Nội dung kèm lộ trình dự báo `+điểm`.\n"
             "   - **Lớp 2 - Đánh dấu lỗi trên CV (Highlight):** Bôi màu trực tiếp trên bản xem trước CV các câu quá dài, thiếu số liệu hoặc sai định dạng.\n"

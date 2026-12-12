@@ -9,7 +9,7 @@ import pytest
 from google.genai import types
 from streamlit.testing.v1 import AppTest
 
-from app import BUILTIN_SAMPLE_JDS, record_to_view_payload, run_cv_jd_evaluation
+from app import record_to_view_payload, run_cv_jd_evaluation
 from core.ats_scorer import evaluate_ats
 from core.cv_highlighter import build_cv_highlight_report, render_cv_highlight_html
 from core.database import get_analysis_by_id, save_analysis
@@ -221,7 +221,11 @@ def test_ac_removed_extra_and_duplicate_outputs_absent(
     result = run_cv_jd_evaluation(
         file_bytes=pdf_bytes,
         file_name=SAMPLE_PDF.name,
-        jd_text=BUILTIN_SAMPLE_JDS["CNTT - Backend Developer (Mẫu VI)"],
+        jd_text=(
+            "Vị trí: Backend Developer\n"
+            "- Thành thạo Python, PostgreSQL, Docker và thiết kế RESTful API.\n"
+            "- Kinh nghiệm viết Unit Test và tối ưu truy vấn."
+        ),
         db_path=isolated_db,
         llm_client=_ACMockLLM(),
     )
