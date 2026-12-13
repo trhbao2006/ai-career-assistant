@@ -65,7 +65,7 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 
 ```text
 .
-|-- app.py                          # Giao dien Web Streamlit (3 Tab phan hoi, nhap JD bat buoc, lich su, xuat .md/.json)
+|-- app.py                          # Giao dien Web Streamlit (3 Tab chuan: Tab 2 gop Highlight & sua CV 1 cham)
 |-- requirements.txt                # Cac thu vien chinh thuc cua v2
 |-- pytest.ini                      # Cau hinh pytest
 |-- .github/workflows/ci.yml        # GitHub Actions CI: flake8 + pytest tren Python 3.11
@@ -76,6 +76,7 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 |   |-- parsers.py                  # LLM parser cho CV (resume_v2) va JD (jd_v3) kem chuan hoa alias
 |   |-- ats_scorer.py               # Bo cham diem ATS 6 tru cot, 3 nhom Breakdown, quy tac hanh van & score_improvements
 |   |-- cv_highlighter.py           # Bo danh dau loi tung dong & render HTML xem truoc CV an toan
+|   |-- cv_editor.py                # Ap dung de xuat sua 1 cham (Apply/Skip/Undo), tai cham diem & xuat DOCX
 |   |-- llm_advisor.py              # Tang AI Rewrite (STAR / Google XYZ) va xuat bao cao Markdown 3 lop
 |   `-- database.py                 # SQLite cache LLM (llm_cache) va lich su phan tich (cv_jd_analyses)
 |-- tests/
@@ -83,6 +84,7 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 |   |-- test_parsers.py             # Unit test GeminiClient, parser CV/JD va alias trong ngoac
 |   |-- test_ats_scorer.py          # Unit test 6 tru cot ATS, Keyword Stuffing va hanh van
 |   |-- test_cv_highlighter.py      # Unit test danh dau loi Lop 2 va HTML escaping
+|   |-- test_cv_editor.py           # Unit test ap dung de xuat sua CV, hoan tac va xuat DOCX
 |   |-- test_llm_advisor.py         # Unit test Lop 3 AI Rewrite va xuat Markdown 3 lop
 |   |-- test_database.py            # Unit test SQLite cache va lich su khong lam hong file goc
 |   |-- test_e2e_app.py             # E2E Streamlit AppTest + tuy chon live Gemini test

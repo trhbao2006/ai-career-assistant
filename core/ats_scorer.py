@@ -114,7 +114,7 @@ def _norm_space(text: str) -> str:
 
 
 def extract_parenthetical_aliases(term: str) -> List[str]:
-    """Tách thuật ngữ dạng 'Cụm từ (Alias)' thành các biến thể đồng nghĩa hợp lệ."""
+    """Tách thuật ngữ dạng 'Cụm từ' thành các biến thể đồng nghĩa hợp lệ."""
     cleaned = _norm_space(term)
     match = _PAREN_TERM_RE.match(cleaned)
     if not match:

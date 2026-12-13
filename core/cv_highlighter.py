@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from core.language import detect_resume_language
 from core.schemas import ATSParseReport, ParsedResume, WritingIssue, WritingQualityReport
 
 HIGHLIGHT_CATEGORY_META: Dict[str, Dict[str, str]] = {
@@ -279,29 +280,49 @@ def _render_pills_and_tips(entry: HighlightedLine) -> str:
     )
 
 
-def _render_inline_span(text: str, entry: Optional[HighlightedLine]) -> str:
+def _render_badges(badges: Optional[List[str]]) -> str:
+    if not badges:
+        return ""
+    return "".join(f'<span class="hl-badge">{_esc(b)}</span>' for b in badges)
+
+
+def _render_inline_span(
+    text: str,
+    entry: Optional[HighlightedLine],
+    badges: Optional[List[str]] = None,
+) -> str:
+    badge_html = _render_badges(badges)
     if entry is None:
-        return _esc(text)
+        return f"{badge_html}{_esc(text)}"
     css_cls = HIGHLIGHT_CATEGORY_META[_primary_category(entry)]["css_class"]
-    return f'<span class="hl-inline {css_cls}">{_esc(text)}</span>{_render_pills_and_tips(entry)}'
+    return f'{badge_html}<span class="hl-inline {css_cls}">{_esc(text)}</span>{_render_pills_and_tips(entry)}'
 
 
-def _render_bullet_li(text: str, entry: Optional[HighlightedLine]) -> str:
+def _render_bullet_li(
+    text: str,
+    entry: Optional[HighlightedLine],
+    badges: Optional[List[str]] = None,
+) -> str:
+    badge_html = _render_badges(badges)
     if entry is None:
-        return f"<li>{_esc(text)}</li>"
+        return f"<li>{badge_html}{_esc(text)}</li>"
     css_cls = HIGHLIGHT_CATEGORY_META[_primary_category(entry)]["css_class"]
     return (
         f'<li class="hl-block {css_cls}">'
-        f'<div class="hl-text">{_esc(text)}</div>'
+        f'<div class="hl-text">{badge_html}{_esc(text)}</div>'
         f"{_render_pills_and_tips(entry)}"
         f"</li>"
     )
 
 
-def render_cv_highlight_html(report: CVHighlightReport) -> str:
+def render_cv_highlight_html(
+    report: CVHighlightReport,
+    badge_map: Optional[Dict[LineTargetKey, List[str]]] = None,
+) -> str:
     """Kết xuất bản xem trước CV dạng HTML có bôi màu trực tiếp theo từng dòng lỗi."""
     r = report.resume
     lm = report.line_map
+    bm = badge_map or {}
     counts = report.category_counts
 
     parts: List[str] = [
@@ -460,6 +481,18 @@ def render_cv_highlight_html(report: CVHighlightReport) -> str:
 .hl-tip {
   color: #374151;
 }
+.hl-badge {
+  display: inline-block;
+  background: #1d4ed8;
+  color: #ffffff;
+  border-radius: 4px;
+  padding: 0 5px;
+  margin-right: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+}
 .cv-extra-issues {
   margin-top: 14px;
   padding: 10px 14px;
@@ -498,9 +531,11 @@ def render_cv_highlight_html(report: CVHighlightReport) -> str:
             "</div>"
         )
 
+    is_en = detect_resume_language(r) == "en"
+
     # Thông tin cá nhân
     pi = r.personal_info
-    parts.append(f'<div class="cv-header-name">{_esc(pi.name or "Ứng viên")}</div>')
+    parts.append(f'<div class="cv-header-name">{_esc(pi.name or ("Candidate" if is_en else "Ứng viên"))}</div>')
     if pi.headline:
         parts.append(f'<div class="cv-header-headline">{_esc(pi.headline)}</div>')
     contact_items = [p for p in [pi.email, pi.phone, pi.location, *pi.links] if (p or "").strip()]
@@ -509,26 +544,32 @@ def render_cv_highlight_html(report: CVHighlightReport) -> str:
 
     # Tóm tắt
     if (r.summary or "").strip():
-        parts.append('<div class="cv-section-title">Tóm tắt / Mục tiêu nghề nghiệp</div>')
-        sum_entry = lm.get(("summary", 0, "summary", 0))
+        parts.append(
+            f'<div class="cv-section-title">{"Summary" if is_en else "Tóm tắt / Mục tiêu nghề nghiệp"}</div>'
+        )
+        sum_key: LineTargetKey = ("summary", 0, "summary", 0)
+        sum_entry = lm.get(sum_key)
+        sum_badges = _render_badges(bm.get(sum_key))
         if sum_entry is not None:
             css_cls = HIGHLIGHT_CATEGORY_META[_primary_category(sum_entry)]["css_class"]
             parts.append(
                 f'<div class="hl-block {css_cls}">'
-                f'<div class="hl-text">{_esc(r.summary)}</div>'
+                f'<div class="hl-text">{sum_badges}{_esc(r.summary)}</div>'
                 f"{_render_pills_and_tips(sum_entry)}"
                 f"</div>"
             )
         else:
-            parts.append(f"<div>{_esc(r.summary)}</div>")
+            parts.append(f"<div>{sum_badges}{_esc(r.summary)}</div>")
 
     # Kinh nghiệm làm việc
     if r.experience:
-        parts.append('<div class="cv-section-title">Kinh nghiệm làm việc</div>')
+        parts.append(f'<div class="cv-section-title">{"Work Experience" if is_en else "Kinh nghiệm làm việc"}</div>')
         for idx, exp in enumerate(r.experience):
-            head_txt = " - ".join(p for p in [exp.title, exp.company] if (p or "").strip()) or f"Kinh nghiệm {idx + 1}"
-            date_entry = lm.get(("experience", idx, "date", 0))
-            date_html = _render_inline_span(exp.date_range, date_entry) if (exp.date_range or "").strip() else ""
+            fallback_exp = f"Experience {idx + 1}" if is_en else f"Kinh nghiệm {idx + 1}"
+            head_txt = " - ".join(p for p in [exp.title, exp.company] if (p or "").strip()) or fallback_exp
+            d_key: LineTargetKey = ("experience", idx, "date", 0)
+            date_entry = lm.get(d_key)
+            date_html = _render_inline_span(exp.date_range, date_entry, bm.get(d_key)) if (exp.date_range or "").strip() else ""
             parts.append(
                 f'<div class="cv-item-head"><span>{_esc(head_txt)}</span>'
                 f'<span class="cv-item-date">{date_html}</span></div>'
@@ -538,17 +579,20 @@ def render_cv_highlight_html(report: CVHighlightReport) -> str:
                 for b_idx, bullet in enumerate(exp.bullets):
                     if not (bullet or "").strip():
                         continue
-                    b_entry = lm.get(("experience", idx, "bullet", b_idx))
-                    parts.append(_render_bullet_li(bullet, b_entry))
+                    b_key: LineTargetKey = ("experience", idx, "bullet", b_idx)
+                    b_entry = lm.get(b_key)
+                    parts.append(_render_bullet_li(bullet, b_entry, bm.get(b_key)))
                 parts.append("</ul>")
 
     # Dự án
     if r.projects:
-        parts.append('<div class="cv-section-title">Dự án</div>')
+        parts.append(f'<div class="cv-section-title">{"Projects" if is_en else "Dự án"}</div>')
         for idx, proj in enumerate(r.projects):
-            head_txt = " - ".join(p for p in [proj.name, proj.role] if (p or "").strip()) or f"Dự án {idx + 1}"
-            date_entry = lm.get(("projects", idx, "date", 0))
-            date_html = _render_inline_span(proj.date_range, date_entry) if (proj.date_range or "").strip() else ""
+            fallback_proj = f"Project {idx + 1}" if is_en else f"Dự án {idx + 1}"
+            head_txt = " - ".join(p for p in [proj.name, proj.role] if (p or "").strip()) or fallback_proj
+            d_key = ("projects", idx, "date", 0)
+            date_entry = lm.get(d_key)
+            date_html = _render_inline_span(proj.date_range, date_entry, bm.get(d_key)) if (proj.date_range or "").strip() else ""
             parts.append(
                 f'<div class="cv-item-head"><span>{_esc(head_txt)}</span>'
                 f'<span class="cv-item-date">{date_html}</span></div>'
@@ -558,53 +602,61 @@ def render_cv_highlight_html(report: CVHighlightReport) -> str:
                 for b_idx, bullet in enumerate(proj.bullets):
                     if not (bullet or "").strip():
                         continue
-                    b_entry = lm.get(("projects", idx, "bullet", b_idx))
-                    parts.append(_render_bullet_li(bullet, b_entry))
+                    b_key = ("projects", idx, "bullet", b_idx)
+                    b_entry = lm.get(b_key)
+                    parts.append(_render_bullet_li(bullet, b_entry, bm.get(b_key)))
                 parts.append("</ul>")
 
     # Học vấn
     if r.education:
-        parts.append('<div class="cv-section-title">Học vấn</div>')
+        parts.append(f'<div class="cv-section-title">{"Education" if is_en else "Học vấn"}</div>')
         for idx, edu in enumerate(r.education):
-            head_txt = " - ".join(p for p in [edu.school, edu.degree] if (p or "").strip()) or f"Học vấn {idx + 1}"
-            date_entry = lm.get(("education", idx, "date", 0))
-            date_html = _render_inline_span(edu.date_range, date_entry) if (edu.date_range or "").strip() else ""
+            fallback_edu = f"Education {idx + 1}" if is_en else f"Học vấn {idx + 1}"
+            head_txt = " - ".join(p for p in [edu.school, edu.degree] if (p or "").strip()) or fallback_edu
+            d_key = ("education", idx, "date", 0)
+            date_entry = lm.get(d_key)
+            date_html = _render_inline_span(edu.date_range, date_entry, bm.get(d_key)) if (edu.date_range or "").strip() else ""
             parts.append(
                 f'<div class="cv-item-head"><span>{_esc(head_txt)}</span>'
                 f'<span class="cv-item-date">{date_html}</span></div>'
             )
-            details_entry = lm.get(("education", idx, "details", 0))
+            det_key: LineTargetKey = ("education", idx, "details", 0)
+            details_entry = lm.get(det_key)
+            det_badges = _render_badges(bm.get(det_key))
             if (edu.details or "").strip():
                 if details_entry is not None:
                     css_cls = HIGHLIGHT_CATEGORY_META[_primary_category(details_entry)]["css_class"]
                     parts.append(
                         f'<div class="hl-block {css_cls}" style="margin-top:4px;">'
-                        f'<div class="hl-text">{_esc(edu.details)}</div>'
+                        f'<div class="hl-text">{det_badges}{_esc(edu.details)}</div>'
                         f"{_render_pills_and_tips(details_entry)}"
                         f"</div>"
                     )
                 else:
-                    parts.append(f'<div style="margin-top:2px;">{_esc(edu.details)}</div>')
+                    parts.append(f'<div style="margin-top:2px;">{det_badges}{_esc(edu.details)}</div>')
             elif details_entry is not None:
                 css_cls = HIGHLIGHT_CATEGORY_META[_primary_category(details_entry)]["css_class"]
                 parts.append(
                     f'<div class="hl-block {css_cls}" style="margin-top:4px;">'
-                    f"{_render_pills_and_tips(details_entry)}"
+                    f'{det_badges}{_render_pills_and_tips(details_entry)}'
                     f"</div>"
                 )
 
     # Kỹ năng, Chứng chỉ & Ngoại ngữ
     if r.skills:
-        parts.append('<div class="cv-section-title">Kỹ năng</div>')
+        parts.append(f'<div class="cv-section-title">{"Skills" if is_en else "Kỹ năng"}</div>')
         parts.append(f'<div>{", ".join(_esc(s) for s in r.skills)}</div>')
 
     if r.certifications or r.languages:
-        parts.append('<div class="cv-section-title">Chứng chỉ & Ngoại ngữ</div>')
+        parts.append(
+            f'<div class="cv-section-title">{"Certifications & Languages" if is_en else "Chứng chỉ & Ngoại ngữ"}</div>'
+        )
         if r.certifications:
             certs_li = "".join(f"<li>{_esc(c)}</li>" for c in r.certifications)
             parts.append(f'<ul class="cv-bullets">{certs_li}</ul>')
         if r.languages:
-            parts.append(f'<div><strong>Ngoại ngữ:</strong> {", ".join(_esc(l) for l in r.languages)}</div>')
+            lang_lbl = "Languages:" if is_en else "Ngoại ngữ:"
+            parts.append(f'<div><strong>{lang_lbl}</strong> {", ".join(_esc(l) for l in r.languages)}</div>')
 
     if report.unmatched_issues:
         extra_li = "".join(

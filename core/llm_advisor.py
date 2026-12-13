@@ -4,6 +4,7 @@ from typing import Any, List, Optional
 
 from core.ats_scorer import compute_breakdown_scores
 from core.cv_highlighter import HIGHLIGHT_CATEGORY_META, _ISSUE_CATEGORY_MAP
+from core.language import detect_resume_language, is_language_mismatch
 from core.llm_client import sanitize_prompt_text
 from core.schemas import (
     ATSParseReport,
@@ -14,21 +15,28 @@ from core.schemas import (
 )
 
 _COACHING_SYSTEM_PROMPT = (
-    "Bạn là chuyên gia tối ưu nội dung CV (AI Rewrite) viết bằng tiếng Việt rõ ràng, súc tích.\n"
+    "Bạn là chuyên gia tối ưu nội dung CV (AI Rewrite).\n"
     "Mục tiêu: Thực hiện duy nhất Lớp 3 - viết lại đoạn Tóm tắt (improved_summary) và 3-5 gạch đầu dòng yếu nhất/thiếu số liệu nhất "
     "(bullet_rewrites) bám sát JD từ dữ liệu thật của CV.\n"
     "Quy tắc bắt buộc:\n"
     "1. CHỈ xuất ra trường improved_summary và bullet_rewrites theo đúng schema; KHÔNG tạo nhận xét tổng quan, giải thích điểm, "
     "điểm mạnh/yếu, kế hoạch hành động hay gợi ý phỏng vấn.\n"
-    "2. KHÔNG bịa đặt thêm kinh nghiệm, kỹ năng, tên công ty hoặc số liệu không tồn tại trong CV. "
-    "Khi viết lại nếu CV gốc chưa có con số đo lường, hãy dùng placeholder gắn ngữ cảnh dạng "
-    "[điền số liệu: <loại chỉ số cụ thể>] (ví dụ: [điền số liệu: số lượng API], [điền số liệu: tỷ lệ % test coverage], "
-    "[điền số liệu: số người dùng/vai trò]) thay vì chỉ ghi chung [điền số liệu], đồng thời điền trường metric_hint thật cụ thể.\n"
-    "3. Áp dụng công thức chuẩn phù hợp cho từng câu trong bullet_rewrites (ghi rõ trường formula là 'Google XYZ' hoặc 'STAR'):\n"
-    "   - Google XYZ: Đã đạt được [X] đo lường bằng [Y], thông qua việc làm [Z].\n"
-    "   - STAR: Tình huống/Nhiệm vụ (S/T) -> Hành động cụ thể (A) -> Kết quả đo lường (R).\n"
-    "4. Trong bullet_rewrites, chọn 3-5 câu yếu nhất hoặc thiếu số liệu nhất có sẵn trong CV (giữ nguyên original_bullet từ CV gốc).\n"
-    "5. improved_summary dài 2-3 câu, không dùng ngôi thứ nhất (Tôi/Mình/I), lồng ghép chức danh và kỹ năng có thật trong CV khớp với JD."
+    "2. NGÔN NGỮ ĐỒNG NHẤT 100% VỚI CV GỐC: Nếu CV gốc dùng tiếng Anh -> viết TOÀN BỘ improved_summary, bullet_rewrites[].improved_bullet, "
+    "metric_hint và reason bằng TIẾNG ANH. Nếu CV gốc dùng tiếng Việt -> viết TOÀN BỘ các trường đó bằng TIẾNG VIỆT (giữ thuật ngữ kỹ thuật chuyên ngành), "
+    "kể cả khi JD viết bằng ngôn ngữ khác.\n"
+    "3. NGẮN GỌN, SÚC TÍCH (BẮT BUỘC): Không viết dài dòng.\n"
+    "   - improved_summary: tối đa 2 câu ngắn (khoảng 30-45 từ), không dùng ngôi thứ nhất (Tôi/Mình/I/My).\n"
+    "   - Mỗi improved_bullet: đúng 1 câu súc tích (15-30 từ, tuyệt đối <= 35 từ).\n"
+    "   - Mỗi metric_hint và reason: tối đa 1 câu ngắn (<= 15 từ).\n"
+    "4. KHÔNG bịa đặt thêm kinh nghiệm, kỹ năng, tên công ty hoặc số liệu không tồn tại trong CV. "
+    "Khi CV gốc chưa có con số đo lường, dùng placeholder gắn ngữ cảnh đúng ngôn ngữ CV (không dùng mẫu chung [điền số liệu]):\n"
+    "   - Nếu CV tiếng Việt: [điền số liệu: <loại chỉ số cụ thể>] (ví dụ: [điền số liệu: số lượng API], [điền số liệu: % test coverage]).\n"
+    "   - Nếu CV tiếng Anh: [add metric: <specific metric>] (ví dụ: [add metric: number of APIs], [add metric: % latency reduction]).\n"
+    "5. Áp dụng công thức chuẩn phù hợp cho từng câu trong bullet_rewrites (ghi rõ trường formula là 'Google XYZ' hoặc 'STAR'):\n"
+    "   - Google XYZ (VI): Đạt [X] đo lường bằng [Y], qua việc [Z].\n"
+    "   - Google XYZ (EN): Accomplished [X] as measured by [Y], by doing [Z].\n"
+    "   - STAR: (S/T) -> (A) -> (R) ngắn gọn theo đúng ngôn ngữ CV.\n"
+    "6. Trong bullet_rewrites, chọn 3-5 câu yếu nhất hoặc thiếu số liệu nhất có sẵn trong CV (giữ nguyên original_bullet từ CV gốc)."
 )
 
 
@@ -55,6 +63,18 @@ def _collect_bullets_for_prompt(resume: ParsedResume, limit: int = 24) -> List[s
     return lines
 
 
+def _count_coaching_language_mismatches(cv_lang: str, coaching: CVCoachingResult) -> int:
+    count = 1 if is_language_mismatch(cv_lang, coaching.improved_summary) else 0
+    for item in coaching.bullet_rewrites:
+        if is_language_mismatch(cv_lang, item.improved_bullet):
+            count += 1
+    return count
+
+
+def _has_coaching_language_mismatch(cv_lang: str, coaching: CVCoachingResult) -> bool:
+    return _count_coaching_language_mismatches(cv_lang, coaching) > 0
+
+
 def generate_cv_coaching(
     resume: ParsedResume,
     jd: JobRequirements,
@@ -65,6 +85,26 @@ def generate_cv_coaching(
 ) -> CVCoachingResult:
     """Sinh gợi ý viết lại Lớp 3 (improved_summary và bullet_rewrites theo STAR / Google XYZ)."""
     del parse_report  # Lớp 1 và Lớp 2 đã hiển thị báo cáo parse trực tiếp từ tầng tất định
+    cv_lang = detect_resume_language(resume)
+    if cv_lang == "en":
+        lang_block = (
+            "=== NGÔN NGỮ & ĐỘ DÀI BẮT BUỘC ===\n"
+            "- Ngôn ngữ gốc của CV là: TIẾNG ANH (en).\n"
+            "- BẮT BUỘC viết improved_summary, bullet_rewrites[].improved_bullet, metric_hint và reason 100% bằng TIẾNG ANH (English), "
+            "TUYỆT ĐỐI KHÔNG chứa từ tiếng Việt ngay cả khi JD viết bằng tiếng Việt.\n"
+            "- Khi thiếu số liệu, chỉ dùng [add metric: <specific metric>] (KHÔNG dùng [điền số liệu]).\n"
+            "- Giữ câu ngắn gọn: improved_summary <= 2 câu (<= 45 từ), mỗi improved_bullet 1 câu súc tích (<= 30 từ), metric_hint/reason <= 15 từ."
+        )
+    else:
+        lang_block = (
+            "=== NGÔN NGỮ & ĐỘ DÀI BẮT BUỘC ===\n"
+            "- Ngôn ngữ gốc của CV là: TIẾNG VIỆT (vi).\n"
+            "- BẮT BUỘC viết improved_summary, bullet_rewrites[].improved_bullet, metric_hint và reason bằng TIẾNG VIỆT "
+            "(giữ nguyên thuật ngữ kỹ thuật tiếng Anh chuyên ngành).\n"
+            "- Khi thiếu số liệu, chỉ dùng [điền số liệu: <loại chỉ số cụ thể>] (KHÔNG dùng [add metric]).\n"
+            "- Giữ câu ngắn gọn: improved_summary <= 2 câu (<= 45 từ), mỗi improved_bullet 1 câu súc tích (<= 30 từ), metric_hint/reason <= 15 từ."
+        )
+
     writing = ats_result.writing_quality
     writing_issues = [
         f"- [{w.location}] {w.issue_type}: {w.excerpt} -> Gợi ý: {w.suggestion}"
@@ -75,6 +115,7 @@ def generate_cv_coaching(
 
     prompt = (
         f"Hãy viết lại đoạn Tóm tắt và 3-5 gạch đầu dòng yếu/thiếu số liệu nhất trong CV dưới đây theo công thức Google XYZ hoặc STAR.\n\n"
+        f"{lang_block}\n\n"
         f"=== THÔNG TIN CV ===\n"
         f"- Ứng viên: {resume.personal_info.name or 'Chưa rõ'} | Headline: {resume.personal_info.headline or '(Trống)'}\n"
         f"- Tóm tắt hiện tại: {sanitize_prompt_text(resume.summary, max_chars=1200) or '(Trống)'}\n"
@@ -91,12 +132,34 @@ def generate_cv_coaching(
         + ("\n".join(writing_issues) or "- Không có lỗi đáng kể")
     )
 
-    return llm_client.generate_structured(
+    result = llm_client.generate_structured(
         prompt=prompt,
         system_instruction=_COACHING_SYSTEM_PROMPT,
         response_schema=CVCoachingResult,
         temperature=0.2,
     )
+    mismatch_count = _count_coaching_language_mismatches(cv_lang, result)
+    if mismatch_count > 0:
+        target_lang_text = (
+            "100% English (use [add metric: ...] when metrics are missing, ZERO Vietnamese words)"
+            if cv_lang == "en"
+            else "100% Vietnamese (use [điền số liệu: ...] when metrics are missing)"
+        )
+        retry_prompt = (
+            f"{prompt}\n\n"
+            f"=== YÊU CẦU SỬA LỖI NGÔN NGỮ BẮT BUỘC ===\n"
+            f"Kết quả trước đó bị lẫn ngôn ngữ không khớp với CV gốc. "
+            f"Hãy viết lại TOÀN BỘ improved_summary và mọi bullet_rewrites[].improved_bullet strictly in {target_lang_text}."
+        )
+        retry_result = llm_client.generate_structured(
+            prompt=retry_prompt,
+            system_instruction=_COACHING_SYSTEM_PROMPT,
+            response_schema=CVCoachingResult,
+            temperature=0.2,
+        )
+        if _count_coaching_language_mismatches(cv_lang, retry_result) < mismatch_count:
+            return retry_result
+    return result
 
 
 def _escape_md_cell(text: str) -> str:

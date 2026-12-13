@@ -145,3 +145,87 @@ def test_generate_coaching_passes_ats_context_and_returns_3layer_markdown() -> N
 
     weird = re.findall(r"[\u2013\u2014\u2022\u2026\u2192\U0001F300-\U0001FAFF\u2600-\u27BF]", md_out)
     assert weird == []
+
+
+def test_generate_coaching_enforces_english_cv_language_and_retries_on_mismatch() -> None:
+    class _RetryMismatchLLM:
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def generate_structured(self, prompt, system_instruction, response_schema, temperature=0.2):
+            assert response_schema is CVCoachingResult
+            self.prompts.append(prompt)
+            if len(self.prompts) == 1:
+                return CVCoachingResult(
+                    improved_summary="Java Developer Intern có kinh nghiệm phát triển backend với Spring Boot và MySQL.",
+                    bullet_rewrites=[
+                        BulletRewriteSuggestion(
+                            location="Experience 1 (Backend Intern)",
+                            formula="Google XYZ",
+                            original_bullet="Developed RESTful APIs using Java Spring Boot and MySQL.",
+                            improved_bullet="Phát triển RESTful API đạt [điền số liệu: số lượng API] bằng Spring Boot.",
+                            metric_hint="Số lượng API và độ trễ.",
+                            target_keywords=["Spring Boot"],
+                            reason="Bổ sung cấu trúc Google XYZ.",
+                        )
+                    ],
+                )
+            return CVCoachingResult(
+                improved_summary=(
+                    "Java Backend Intern experienced in building RESTful APIs and web interfaces with "
+                    "Java Spring Boot, ReactJS, and MySQL."
+                ),
+                bullet_rewrites=[
+                    BulletRewriteSuggestion(
+                        location="Experience 1 (Backend Intern)",
+                        formula="Google XYZ",
+                        original_bullet="Developed RESTful APIs using Java Spring Boot and MySQL.",
+                        improved_bullet=(
+                            "Built [add metric: number of APIs] RESTful APIs using Java Spring Boot and MySQL, "
+                            "reducing response latency by [add metric: % reduction]."
+                        ),
+                        metric_hint="Số lượng API và tỷ lệ % giảm thời gian phản hồi.",
+                        target_keywords=["Spring Boot", "MySQL"],
+                        reason="Viết lại chuẩn Google XYZ bằng tiếng Anh theo ngôn ngữ CV gốc.",
+                    )
+                ],
+            )
+
+    en_resume = ParsedResume(
+        personal_info=PersonalInfo(name="Tran Minh Duc", headline="Backend Intern", email="duc@example.com"),
+        summary="IT student with knowledge of ReactJS, Java Spring, and MySQL.",
+        experience=[
+            ExperienceItem(
+                title="Backend Intern",
+                company="Tech Studio",
+                date_range="06/2023 - 12/2023",
+                bullets=["Developed RESTful APIs using Java Spring Boot and MySQL."],
+            )
+        ],
+        education=[EducationItem(school="HUST", degree="Computer Science", date_range="09/2020 - 06/2024")],
+        skills=["Java", "Spring Boot", "ReactJS", "MySQL"],
+    )
+    jd = JobRequirements(
+        role="Java Developer Intern",
+        required_skills=["Java", "Spring Boot", "MySQL"],
+        keywords=["Java", "Spring Boot", "RESTful API", "MySQL"],
+    )
+    ats_result = evaluate_ats(en_resume, jd)
+    mock_llm = _RetryMismatchLLM()
+
+    coaching = generate_cv_coaching(
+        resume=en_resume,
+        jd=jd,
+        ats_result=ats_result,
+        parse_report=None,
+        llm_client=mock_llm,
+        jd_text="Tuyển thực tập sinh Java Spring Boot biết MySQL và RESTful API.",
+    )
+
+    assert len(mock_llm.prompts) == 2
+    assert "TIẾNG ANH" in mock_llm.prompts[0]
+    assert "[add metric:" in mock_llm.prompts[0]
+    assert "<= 30 từ" in mock_llm.prompts[0]
+    assert "<= 45 từ" in mock_llm.prompts[0]
+    assert "Java Backend Intern experienced in" in coaching.improved_summary
+    assert "[add metric:" in coaching.bullet_rewrites[0].improved_bullet
