@@ -16,14 +16,14 @@ CV (PDF/DOCX) + JD (>= 20 ky tu, bat buoc)
   +--> [1. Intake]       core/intake.py       : Doc PDF/DOCX sang Markdown sach + 5 ATS Parse Checks
   +--> [2. LLM Parse]    core/parsers.py      : Dung GeminiClient (core/llm_client.py) boc tach CV & JD JSON
   +--> [3. ATS Scorer]   core/ats_scorer.py   : Cham 6 tru cot tat dinh -> quy doi 3 nhom Breakdown Score
-  +--> [4. Highlighter]  core/cv_highlighter.py : To mau loi tung dong truc tiep tren ban xem truoc CV Markdown
+  +--> [4. Highlighter]  core/cv_highlighter.py : To mau loi tung dong tren ban xem truoc CV HTML (tu ParsedResume)
   +--> [5. AI Rewrite]   core/llm_advisor.py  : Goi y viet lai Summary & bullet theo Google XYZ / STAR
   +--> [6. UI & Cache]   app.py + database.py : Hien thi 3 Tab phan hoi, tai bao cao (.md/.json), luu SQLite
 ```
 
 ### Lớp 1 - Điểm thành phần (`Breakdown Score` + 6 trụ cột ATS)
 
-Tổng điểm phù hợp `0-100` (phân loại `Good Match` / `Moderate Match` / `Weak Match`) được tính từ **6 trụ cột tất định** (`ATS_WEIGHTS` trong `core/ats_scorer.py`), có tái phân phối trọng số động khi thiếu dữ liệu ở một thành phần:
+Tổng điểm phù hợp `0-100` (phân loại `Strong Match` / `Moderate Match` / `Needs Improvement`) được tính từ **6 trụ cột tất định** (`ATS_WEIGHTS` trong `core/ats_scorer.py`), có tái phân phối trọng số động khi thiếu dữ liệu ở một thành phần:
 
 | Nhóm Breakdown (`BreakdownScores`) | Tỷ trọng nhóm | Trụ cột ATS bên trong (`ATSSubScores`) | Trọng số gốc | Nội dung kiểm tra chính |
 | :--- | :---: | :--- | :---: | :--- |
@@ -37,7 +37,7 @@ Ngoài ra, Lớp 1 còn hiển thị:
 
 ### Lớp 2 - Đánh dấu lỗi trực tiếp (`Line-by-line Highlight`)
 
-Mô-đun `core/cv_highlighter.py` dùng Python thuần đối chiếu từng dòng của CV Markdown đã trích xuất và xuất HTML xem trước đã thoát ký tự an toàn (`html.escape(..., quote=True)`):
+Mô-đun `core/cv_highlighter.py` dùng Python thuần ánh xạ danh sách lỗi từ `WritingQualityReport` lên từng phần/dòng của cấu trúc `ParsedResume` và xuất HTML xem trước đã thoát ký tự an toàn (`html.escape(..., quote=True)`):
 - **`too_long` (`hl-too-long`)**: Gạch đầu dòng quá dài (> 40 từ).
 - **`missing_metric` (`hl-missing-metric`)**: Gạch đầu dòng thiếu số liệu đo lường/KPI, kèm gợi ý hướng bổ sung (`metric_hint`).
 - **`format_issue` (`hl-format-issue`)**: Động từ mở đầu yếu (`weak_opener`), dùng ngôi thứ nhất (`first_person`), sai/lệch định dạng ngày tháng (`date_format`), vấn đề phần Summary hoặc thiếu chi tiết/định lượng ở Học vấn (tư vấn), cùng cảnh báo từ `ATSParseReport`.
@@ -56,7 +56,7 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 - **Đọc tài liệu**: `pymupdf>=1.24.0` (PDF tối đa 10 trang, nhận diện bố cục 2 cột `split_x = page_width * 0.38`), `python-docx>=1.1.0` (heading, danh sách, bảng)
 - **Validation & Schema**: `pydantic>=2.7.0`
 - **AI / LLM**: `google-genai>=1.0.0`, `python-dotenv>=1.0.0` (model mặc định `gemini-3.6-flash` cùng chuỗi fallback 8 model trong `FALLBACK_GEMINI_MODELS`, timeout `45_000 ms`, bắt buộc `GEMINI_API_KEY`)
-- **Lưu trữ & Giao diện**: SQLite (`data/career_assistant.db`), `streamlit>=1.35.0`
+- **Lưu trữ & Giao diện**: SQLite (`data/career_assistant.db`), `streamlit>=1.35.0`, `pandas>=2.0.0`, `altair>=5.0.0`
 - **Kiểm thử & Chất lượng mã nguồn**: `pytest`, `flake8` (tích hợp GitHub Actions CI tại `.github/workflows/ci.yml`)
 
 ---
@@ -68,6 +68,7 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 |-- app.py                          # Giao dien Web Streamlit (3 Tab chuan: Tab 2 gop Highlight & sua CV 1 cham)
 |-- requirements.txt                # Cac thu vien chinh thuc cua v2
 |-- pytest.ini                      # Cau hinh pytest
+|-- .env.example                    # Mau cau hinh bien moi truong (sao chep thanh .env)
 |-- .github/workflows/ci.yml        # GitHub Actions CI: flake8 + pytest tren Python 3.11
 |-- core/
 |   |-- schemas.py                  # Pydantic models cho CV, JD, ATS Parse, Breakdown, Highlight, Coaching
@@ -77,9 +78,11 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 |   |-- ats_scorer.py               # Bo cham diem ATS 6 tru cot, 3 nhom Breakdown, quy tac hanh van & score_improvements
 |   |-- cv_highlighter.py           # Bo danh dau loi tung dong & render HTML xem truoc CV an toan
 |   |-- cv_editor.py                # Ap dung de xuat sua 1 cham (Apply/Skip/Undo), tai cham diem & xuat DOCX
+|   |-- language.py                 # Nhan dien ngon ngu CV (Viet/Anh) va kiem tra lech ngon ngu khi sua CV
 |   |-- llm_advisor.py              # Tang AI Rewrite (STAR / Google XYZ) va xuat bao cao Markdown 3 lop
 |   `-- database.py                 # SQLite cache LLM (llm_cache) va lich su phan tich (cv_jd_analyses)
 |-- tests/
+|   |-- pdf_fixtures.py             # Nap CV mau tu dataset/sample_cvs/ hoac tu sinh PDF in-memory cho CI
 |   |-- test_intake.py              # Unit test doc PDF/DOCX va ATS Parse Check
 |   |-- test_parsers.py             # Unit test GeminiClient, parser CV/JD va alias trong ngoac
 |   |-- test_ats_scorer.py          # Unit test 6 tru cot ATS, Keyword Stuffing va hanh van
@@ -113,7 +116,13 @@ pip install -r requirements.txt
 
 ### Bước 2: Cấu hình `GEMINI_API_KEY`
 
-Tạo tệp `.env` ở thư mục gốc (đã được liệt kê trong `.gitignore`):
+Sao chép `.env.example` thành `.env` ở thư mục gốc (`.env` đã được liệt kê trong `.gitignore`):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Sau đó điền khóa của bạn vào `.env`:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here

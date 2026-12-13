@@ -31,7 +31,6 @@ from core.schemas import (
     JobRequirements,
     ParsedResume,
     PersonalInfo,
-    ProjectItem,
     SkillAlias,
 )
 
@@ -71,9 +70,7 @@ def _percentile(sorted_vals: List[float], pct: float) -> float:
     return round(sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac, 2)
 
 
-# =====================================================================
-# NHÓM 1: THỰC NGHIỆM TẦNG INTAKE TRÊN TOÀN BỘ 934 PDF VIỆT NAM
-# =====================================================================
+# Nhóm 1: Thực nghiệm tầng Intake trên toàn bộ 934 PDF Việt Nam
 
 def _measure_pdf_folder(pdf_files: List[Path]) -> List[Dict[str, Any]]:
     """Đo hiệu năng và ATS Parse Check từng tệp PDF đúng một lượt."""
@@ -164,9 +161,7 @@ def run_group_1_intake() -> Dict[str, Any]:
     }
 
 
-# =====================================================================
-# NHÓM 2: THỰC NGHIỆM ATS SCORER (LỚP 1) + HIGHLIGHT (LỚP 2)
-# =====================================================================
+# Nhóm 2: Thực nghiệm ATS Scorer (Lớp 1) và Highlight (Lớp 2)
 
 def _build_controlled_jds() -> Dict[str, JobRequirements]:
     return {
@@ -642,15 +637,13 @@ def run_group_2_scorer(cache_db: Optional[Path] = None) -> Dict[str, Any]:
     }
 
 
-# =====================================================================
-# NHÓM 3: HIỆU NĂNG CACHE (MISS vs HIT) & CHẤT LƯỢNG AI REWRITE (LỚP 3)
-# =====================================================================
+# Nhóm 3: Hiệu năng Cache (Miss vs Hit) và chất lượng AI Rewrite (Lớp 3)
 
 def _get_real_pdf_cases() -> List[Dict[str, str]]:
     return [
         {
             "case_id": "cv1_backend_vi",
-            "pdf_path": "tests/CV Test/CV_backend_1.pdf",
+            "pdf_path": "dataset/sample_cvs/cv_backend_vi_01.pdf",
             "lang": "vi",
             "domain": "IT - Backend",
             "jd_text": (
@@ -662,7 +655,7 @@ def _get_real_pdf_cases() -> List[Dict[str, str]]:
         },
         {
             "case_id": "cv2_fullstack_en",
-            "pdf_path": "tests/CV Test/CV_Fullstack_Developer.pdf",
+            "pdf_path": "dataset/sample_cvs/cv_fullstack_vi_01.pdf",
             "lang": "en",
             "domain": "IT - Fullstack",
             "jd_text": (
@@ -674,7 +667,7 @@ def _get_real_pdf_cases() -> List[Dict[str, str]]:
         },
         {
             "case_id": "cv3_java_backend_en",
-            "pdf_path": "tests/CV Test/CV_Java_Backend_Developer.pdf",
+            "pdf_path": "dataset/sample_cvs/cv_java_backend_vi_01.pdf",
             "lang": "en",
             "domain": "IT - Java Backend",
             "jd_text": (
@@ -686,7 +679,7 @@ def _get_real_pdf_cases() -> List[Dict[str, str]]:
         },
         {
             "case_id": "cv4_cs_ai_to_da",
-            "pdf_path": "tests/CV Test/CV_Computer_Science_AI_Backend.pdf",
+            "pdf_path": "dataset/sample_cvs/cv_ai_backend_intern_en_01.pdf",
             "lang": "en",
             "domain": "IT - AI/Data",
             "jd_text": (
@@ -975,15 +968,15 @@ def main() -> None:
     results["generated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
 
     if args.group in ("1", "all"):
-        print("=== Chay Nhom 1: Tang Intake tren 934 PDF Viet Nam ===")
+        print("Chay Nhom 1: Tang Intake tren 934 PDF Viet Nam")
         results["group_1_intake"] = run_group_1_intake()
 
     if args.group in ("2", "all"):
-        print("=== Chay Nhom 2: ATS Scorer + Highlight Lop 2 + Determinism ===")
+        print("Chay Nhom 2: ATS Scorer + Highlight Lop 2 + Determinism")
         results["group_2_scorer"] = run_group_2_scorer()
 
     if args.group in ("3", "all"):
-        print("=== Chay Nhom 3: Hieu nang Cache Miss/Hit & Chat luong AI Rewrite ===")
+        print("Chay Nhom 3: Hieu nang Cache Miss/Hit & Chat luong AI Rewrite")
         results["group_3_cache_rewrite"] = run_group_3_cache_and_rewrite()
 
     out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")

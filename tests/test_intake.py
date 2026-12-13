@@ -7,9 +7,7 @@ import docx
 import pymupdf
 
 from core.intake import clean_raw_text, extract_cv
-
-
-SAMPLE_PDF = Path(__file__).resolve().parent / "CV Test" / "CV_backend_1.pdf"
+from tests.pdf_fixtures import SAMPLE_PDF_NAME, SAMPLE_PDF_PATH, build_synthetic_cv_pdf_bytes
 
 
 def test_clean_raw_text_normalizes_bullets_and_whitespace() -> None:
@@ -21,14 +19,30 @@ def test_clean_raw_text_normalizes_bullets_and_whitespace() -> None:
     assert "\n\n\n" not in cleaned
 
 
-def test_extract_real_pdf_to_markdown_and_parse_report() -> None:
-    assert SAMPLE_PDF.exists(), f"Thiếu file mẫu {SAMPLE_PDF}"
-    result = extract_cv(SAMPLE_PDF)
+def test_extract_real_pdf_to_markdown_and_parse_report(tmp_path: Path) -> None:
+    if SAMPLE_PDF_PATH.exists():
+        pdf_path = SAMPLE_PDF_PATH
+    else:
+        pdf_path = tmp_path / SAMPLE_PDF_NAME
+        pdf_path.write_bytes(build_synthetic_cv_pdf_bytes())
+
+    result = extract_cv(pdf_path)
     assert result.is_valid is True
     assert result.file_type == "pdf"
     assert "## " in result.markdown_text
     assert result.parse_report.is_parseable is True
     assert result.parse_report.page_count >= 1
+    check_ids = {c.check_id: c.status for c in result.parse_report.checks}
+    assert check_ids["text_layer"] == "pass"
+    assert check_ids["contact_signals"] == "pass"
+
+
+def test_extract_synthetic_pdf_fallback_for_ci() -> None:
+    result = extract_cv(build_synthetic_cv_pdf_bytes(), file_name=SAMPLE_PDF_NAME)
+    assert result.is_valid is True
+    assert result.file_type == "pdf"
+    assert "## " in result.markdown_text
+    assert result.parse_report.is_parseable is True
     check_ids = {c.check_id: c.status for c in result.parse_report.checks}
     assert check_ids["text_layer"] == "pass"
     assert check_ids["contact_signals"] == "pass"

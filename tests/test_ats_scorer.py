@@ -1,4 +1,4 @@
-"""Kiểm thử bộ chấm điểm ATS 5 thành phần kiểu Resume Matcher và kiểm tra hành văn."""
+"""Kiểm thử bộ chấm điểm ATS 6 trụ cột chuẩn Resume Matcher và kiểm tra hành văn."""
 
 from core.ats_scorer import (
     evaluate_ats,

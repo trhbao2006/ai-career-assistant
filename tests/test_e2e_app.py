@@ -25,10 +25,10 @@ from core.schemas import (
     PersonalInfo,
     SkillAlias,
 )
+from tests.pdf_fixtures import load_sample_cv_pdf
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 APP_PATH = ROOT_DIR / "app.py"
-SAMPLE_PDF = Path(__file__).resolve().parent / "CV Test" / "CV_backend_1.pdf"
 
 _TEST_BACKEND_JD = (
     "Vị trí: Backend Developer (Fresher - Junior)\n"
@@ -101,15 +101,14 @@ class _MockE2ELLMClient:
 
 
 def test_e2e_pipeline_pdf_with_mock_llm_and_cache(tmp_path: Path) -> None:
-    assert SAMPLE_PDF.exists()
     db_file = tmp_path / "e2e.db"
     mock_llm = _MockE2ELLMClient()
-    pdf_bytes = SAMPLE_PDF.read_bytes()
+    pdf_bytes, pdf_name = load_sample_cv_pdf()
     jd_text = _TEST_BACKEND_JD
 
     res1 = run_cv_jd_evaluation(
         file_bytes=pdf_bytes,
-        file_name=SAMPLE_PDF.name,
+        file_name=pdf_name,
         jd_text=jd_text,
         db_path=db_file,
         llm_client=mock_llm,
@@ -133,7 +132,7 @@ def test_e2e_pipeline_pdf_with_mock_llm_and_cache(tmp_path: Path) -> None:
     # Chạy lại cùng CV + JD -> ParsedResume & JobRequirements phải dùng cache SQLite
     res2 = run_cv_jd_evaluation(
         file_bytes=pdf_bytes,
-        file_name=SAMPLE_PDF.name,
+        file_name=pdf_name,
         jd_text=jd_text,
         db_path=db_file,
         llm_client=mock_llm,
@@ -174,7 +173,7 @@ def test_e2e_guardrails_missing_jd_invalid_file_missing_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     db_file = tmp_path / "guardrail.db"
-    pdf_bytes = SAMPLE_PDF.read_bytes()
+    pdf_bytes, _ = load_sample_cv_pdf()
 
     # 1. Thiếu JD
     r_no_jd = run_cv_jd_evaluation(pdf_bytes, "cv.pdf", "  ", api_key="dummy-key", db_path=db_file)
@@ -229,9 +228,10 @@ def test_streamlit_app_renders_landing_and_result_view(
 
     # Kiểm tra render trạng thái sau khi đã đánh giá xong (3 Tabs + biểu đồ + nút tải)
     mock_llm = _MockE2ELLMClient()
+    pdf_bytes, pdf_name = load_sample_cv_pdf()
     result = run_cv_jd_evaluation(
-        file_bytes=SAMPLE_PDF.read_bytes(),
-        file_name=SAMPLE_PDF.name,
+        file_bytes=pdf_bytes,
+        file_name=pdf_name,
         jd_text=_TEST_BACKEND_JD,
         db_path=isolated_db,
         llm_client=mock_llm,
@@ -381,9 +381,10 @@ def test_streamlit_interactive_editor_apply_undo_and_save(
     monkeypatch.setattr("core.database.DEFAULT_DB_PATH", isolated_db)
 
     mock_llm = _MockE2ELLMClient()
+    pdf_bytes, pdf_name = load_sample_cv_pdf()
     result = run_cv_jd_evaluation(
-        file_bytes=SAMPLE_PDF.read_bytes(),
-        file_name=SAMPLE_PDF.name,
+        file_bytes=pdf_bytes,
+        file_name=pdf_name,
         jd_text=_TEST_BACKEND_JD,
         db_path=isolated_db,
         llm_client=mock_llm,
@@ -540,9 +541,10 @@ def test_streamlit_tab2_has_no_language_mismatch_warning_and_separate_scroll_pan
 )
 def test_e2e_live_gemini_optional(tmp_path: Path) -> None:
     db_file = tmp_path / "live_gemini.db"
+    pdf_bytes, pdf_name = load_sample_cv_pdf()
     res = run_cv_jd_evaluation(
-        file_bytes=SAMPLE_PDF.read_bytes(),
-        file_name=SAMPLE_PDF.name,
+        file_bytes=pdf_bytes,
+        file_name=pdf_name,
         jd_text=_TEST_BACKEND_JD,
         db_path=db_file,
         use_cache=False,
@@ -552,7 +554,7 @@ def test_e2e_live_gemini_optional(tmp_path: Path) -> None:
     assert set(res["coaching"].keys()) == {"improved_summary", "bullet_rewrites"}
     assert len(res["coaching"]["bullet_rewrites"]) >= 1
     print(
-        f"\n[LIVE GEMINI] role={res['target_role']} | model={res['model_used']} | "
-        f"score={res['ats_result']['overall_score']}/100 ({res['ats_result']['match_level']}) | "
+        f"\nLive Gemini: role={res['target_role']}, model={res['model_used']}, "
+        f"score={res['ats_result']['overall_score']}/100 ({res['ats_result']['match_level']}), "
         f"rewrites={len(res['coaching']['bullet_rewrites'])}"
     )

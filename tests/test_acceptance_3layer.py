@@ -27,10 +27,10 @@ from core.schemas import (
     ProjectItem,
     WritingQualityReport,
 )
+from tests.pdf_fixtures import load_sample_cv_pdf
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 APP_PATH = ROOT_DIR / "app.py"
-SAMPLE_PDF = Path(__file__).resolve().parent / "CV Test" / "CV_backend_1.pdf"
 
 
 def _sample_cv_from_backend_1_structure() -> ParsedResume:
@@ -217,10 +217,10 @@ def test_ac_removed_extra_and_duplicate_outputs_absent(
                 )
             raise AssertionError(f"Unexpected schema: {response_schema}")
 
-    pdf_bytes = SAMPLE_PDF.read_bytes()
+    pdf_bytes, pdf_name = load_sample_cv_pdf()
     result = run_cv_jd_evaluation(
         file_bytes=pdf_bytes,
-        file_name=SAMPLE_PDF.name,
+        file_name=pdf_name,
         jd_text=(
             "Vị trí: Backend Developer\n"
             "- Thành thạo Python, PostgreSQL, Docker và thiết kế RESTful API.\n"
