@@ -499,3 +499,30 @@ Sau khi hoàn tất Giai đoạn 3 (`6fa39cf`), dự án tiếp tục được t
 - Cơ chế `llm_cache` bằng mã SHA-256 trong SQLite giảm **99.93%** độ trễ ở tầng Parse (`7,415.56 ms -> 5.14 ms`, nhanh hơn **1,442.7 lần**), giúp rút ngắn **67.51%** thời gian chờ toàn quy trình khi người dùng thay đổi JD hoặc đối chiếu lại CV.
 - Toàn bộ thuật toán Lớp 1 và Lớp 2 chạy trung bình chỉ **`24.60 ms/CV`**, đạt độ chính xác ánh xạ **`100.0%`** và độ lệch lặp **`0.0`**.
 - AI Rewrite Lớp 3 tuân thủ **`100.0%`** cấu trúc STAR/Google XYZ và **`100.0%`** không bịa số liệu mới trên 23 câu kiểm tra thực tế.
+
+---
+
+## 11. Hoàn thiện trước nộp tổng kết: Nhóm kỹ năng OR (`SkillGroup`), Đồng bộ môi trường & Hạn chế - Hướng phát triển
+
+### 11.1. Các cải tiến kỹ thuật bổ sung
+1. **Hỗ trợ nhóm kỹ năng thay thế dạng OR (`SkillGroup`) cho các yêu cầu lựa chọn (ví dụ `Python / C++ / Java`, `PostgreSQL hoặc MySQL`):**
+   - Bổ sung mô hình `SkillGroup(label, options, min_match)` cùng 2 trường mặc định rỗng `required_skill_groups`, `preferred_skill_groups` vào `JobRequirements` (`core/schemas.py`), giữ tương thích ngược hoàn toàn với bản ghi SQLite cũ và `response_schema` của Gemini SDK.
+   - Cập nhật `_JD_SYSTEM_PROMPT`, bổ sung `_clean_skill_groups()` / `_clean_job_requirements()` và nâng tiền tố cache JD lên `jd_v4:` trong `core/parsers.py` để tách riêng nhóm lựa chọn OR, tự động hạ nhóm 1 phần tử về kỹ năng độc lập và loại bỏ phần tử trùng khỏi `required_skills` / `preferred_skills` / `keywords`.
+   - Cập nhật `core/ats_scorer.py` (`score_keyword_match`, `score_skills_coverage`, `evaluate_writing_quality`, `_build_score_improvements`) và `core/llm_advisor.py` để chấm mỗi `SkillGroup` như 1 đơn vị yêu cầu (chỉ cần đạt `>= min_match` lựa chọn), không trừ điểm oan các lựa chọn còn lại, không báo sai `summary_jd_mismatch` và không cộng đúp mức tăng dự kiến `+điểm` khi `min_match >= 2`.
+   - Phạm vi JD đầu vào được quy ước rõ là **1 JD cho 1 vị trí mục tiêu cụ thể** do người dùng nhập trực tiếp (bổ sung nhắc ngắn ngay tại ô nhập JD trên `app.py`).
+2. **Đồng bộ phiên bản phụ thuộc cài đặt (`requirements.txt`):**
+   - Nâng ràng buộc tối thiểu từ `streamlit>=1.35.0` lên `streamlit>=1.50.0` (đồng bộ với tham số `width="stretch"` trên `st.altair_chart` và `st.container(key=...)` trong `app.py`), tránh lỗi `TypeError` khi cài mới trên máy khác.
+3. **Kiểm chứng sau cập nhật:**
+   - `flake8` theo cấu hình CI (`E9,F63,F7,F82`): **0 lỗi**.
+   - `pytest -v`: **50 passed, 1 skipped** (bổ sung kiểm thử `SkillGroup` OR/AND, `min_match=2`, alias trong nhóm OR, `jd_v4:` cache key và hạ nhóm 1 phần tử tại `tests/test_ats_scorer.py`, `tests/test_parsers.py`).
+
+### 11.2. Tổng hợp Hạn chế còn tồn tại & Hướng phát triển tiếp theo (phục vụ Báo cáo tổng kết & Vấn đáp)
+
+| STT | Hạn chế thực tế ghi nhận | Nguyên nhân / Ngữ cảnh | Hướng phát triển tiếp theo |
+| :---: | :--- | :--- | :--- |
+| **1** | **Keyword Stuffing chưa giảm điểm trực tiếp ở trụ cột `keyword_match` (40%)** | `score_keyword_match()` đối chiếu trên toàn văn bản CV gồm cả mục `Skills`, trong khi hệ số phạt `0.75` mới áp dụng ở `skills_coverage` (20%). | Đồng bộ áp dụng hệ số giảm tín dụng cho từ khóa chỉ xuất hiện ở mục `Skills` (không có bằng chứng Kinh nghiệm/Dự án) ngay tại `keyword_match`. |
+| **2** | **Chưa hỗ trợ đọc CV dạng ảnh hoặc PDF scan** | `core/intake.py` yêu cầu lớp văn bản tối thiểu `50` ký tự để tránh dữ liệu rác nên từ chối PDF dạng ảnh phẳng (Canva/Photoshop xuất ảnh). | Tích hợp mô-đun OCR (Tesseract hoặc PaddleOCR) làm nhánh dự phòng khi `visible_chars < 50`. |
+| **3** | **So khớp nguyên từ (`exact word-boundary`) có thể bỏ sót biến thể viết tắt/dấu câu ngoài `SkillAlias`** | Biểu thức `(?<!\w)<term>(?!\w)` bảo vệ độ chính xác cao nhưng dễ trượt các cặp như `ReactJS` vs `React.js`, `NodeJS` vs `Node.js`, hoặc `.NET` nằm trong `ASP.NET` nếu LLM không sinh đủ alias. | Bổ sung bộ chuẩn hóa ký hiệu công nghệ phổ biến kết hợp tầng so khớp ngữ nghĩa nhẹ (vector embedding) làm tín hiệu bổ trợ. |
+| **4** | **Tách bố cục PDF 2 cột dùng ngưỡng cắt ngang cố định `split_x = page_width * 0.38`** | Tối ưu cho đa số mẫu CV sidebar trái 1/3 (TopCV/Canva), nhưng có thể cắt lệch với mẫu CV chia tỷ lệ 50/50 hoặc đặt cột phụ bên phải. | Ước lượng động ranh giới cột dựa trên phân tích phân bố khoảng trống ngang (horizontal whitespace projection) của các bounding box trên từng trang. |
+| **5** | **Lưu trữ SQLite cục bộ dùng chung (`data/career_assistant.db`), chưa phân tách người dùng** | Phù hợp triển khai chạy `localhost` cá nhân; tuy nhiên nếu đưa lên môi trường đám mây công khai nhiều người dùng, lịch sử CV (chứa email/SĐT) sẽ hiển thị chung ở Sidebar. | Bổ sung cơ chế xác thực/phân tách dữ liệu theo tài khoản hoặc phiên (session isolation) và chuyển sang CSDL máy chủ (PostgreSQL) khi đóng gói Docker triển khai công khai. |
+| **6** | **Phụ thuộc bước LLM Parse cho Lớp 2 và xu hướng gợi ý hướng JD ở Summary trái ngành sâu** | Lớp 2 dựng bản xem trước HTML từ `ParsedResume`; ở 1/6 mẫu trái ngành sâu kiểm duyệt, Summary gợi ý đưa cụm từ định hướng kỹ năng theo JD. | Bổ sung hậu kiểm tự động đối chiếu kỹ năng xuất hiện trong `improved_summary` với danh sách kỹ năng thật của CV và cảnh báo nếu tỷ lệ bao phủ parse thấp. |

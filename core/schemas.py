@@ -62,13 +62,29 @@ class SkillAlias(BaseModel):
     aliases: List[str] = Field(default_factory=list, description="Các tên gọi khác hoặc viết tắt tương đương")
 
 
+class SkillGroup(BaseModel):
+    """Nhóm kỹ năng thay thế (OR): chỉ cần đạt tối thiểu min_match kỹ năng trong options."""
+
+    label: str = Field(default="", description="Tên ngắn của nhóm (ví dụ: Ngôn ngữ lập trình)")
+    options: List[str] = Field(default_factory=list, description="Các kỹ năng thay thế nhau trong nhóm")
+    min_match: int = Field(default=1, ge=1, description="Số kỹ năng tối thiểu cần đạt theo JD")
+
+
 class JobRequirements(BaseModel):
     """Yêu cầu tuyển dụng trích xuất có cấu trúc từ Job Description."""
 
     role: str = Field(default="", description="Chức danh vị trí tuyển dụng chính")
     company: str = Field(default="", description="Tên công ty nếu JD có đề cập")
-    required_skills: List[str] = Field(default_factory=list, description="Kỹ năng, công cụ hoặc chứng chỉ bắt buộc")
-    preferred_skills: List[str] = Field(default_factory=list, description="Kỹ năng ưu tiên hoặc điểm cộng")
+    required_skills: List[str] = Field(default_factory=list, description="Kỹ năng bắt buộc độc lập (AND)")
+    preferred_skills: List[str] = Field(default_factory=list, description="Kỹ năng ưu tiên độc lập")
+    required_skill_groups: List[SkillGroup] = Field(
+        default_factory=list,
+        description="Nhóm kỹ năng bắt buộc dạng lựa chọn (OR: 1 trong các / ít nhất N trong các)",
+    )
+    preferred_skill_groups: List[SkillGroup] = Field(
+        default_factory=list,
+        description="Nhóm kỹ năng ưu tiên dạng lựa chọn (OR)",
+    )
     keywords: List[str] = Field(default_factory=list, description="Tối đa 25 từ khóa cốt lõi từ JD để đối chiếu ATS")
     skill_aliases: List[SkillAlias] = Field(default_factory=list, description="Biến thể đồng nghĩa hoặc viết tắt của từ khóa/kỹ năng")
     experience_requirements: List[str] = Field(default_factory=list, description="Yêu cầu số năm kinh nghiệm hoặc nghiệp vụ chính")

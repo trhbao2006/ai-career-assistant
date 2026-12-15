@@ -113,6 +113,17 @@ def generate_cv_coaching(
     bullets_block = "\n".join(_collect_bullets_for_prompt(resume)) or "- (CV chưa có gạch đầu dòng kinh nghiệm/dự án)"
     safe_jd = sanitize_prompt_text(jd_text, max_chars=2500)
 
+    req_skill_labels = list(jd.required_skills)
+    for grp in jd.required_skill_groups:
+        if grp.options:
+            prefix = "1 trong các" if grp.min_match <= 1 else f"ít nhất {grp.min_match} trong các"
+            req_skill_labels.append(f"{prefix}: {' / '.join(grp.options)}")
+    pref_skill_labels = list(jd.preferred_skills)
+    for grp in jd.preferred_skill_groups:
+        if grp.options:
+            prefix = "1 trong các" if grp.min_match <= 1 else f"ít nhất {grp.min_match} trong các"
+            pref_skill_labels.append(f"{prefix}: {' / '.join(grp.options)}")
+
     prompt = (
         f"Hãy viết lại đoạn Tóm tắt và 3-5 gạch đầu dòng yếu/thiếu số liệu nhất trong CV dưới đây theo công thức Google XYZ hoặc STAR.\n\n"
         f"{lang_block}\n\n"
@@ -123,8 +134,8 @@ def generate_cv_coaching(
         f"- Các gạch đầu dòng kinh nghiệm/dự án thực tế:\n{bullets_block}\n\n"
         f"=== MỤC TIÊU TỪ JD ===\n"
         f"- Vị trí: {jd.role or '(Chưa rõ)'} | Công ty: {jd.company or '(Chưa rõ)'}\n"
-        f"- Kỹ năng bắt buộc: {', '.join(jd.required_skills) or '(Không có)'}\n"
-        f"- Kỹ năng ưu tiên: {', '.join(jd.preferred_skills) or '(Không có)'}\n"
+        f"- Kỹ năng bắt buộc: {', '.join(req_skill_labels) or '(Không có)'}\n"
+        f"- Kỹ năng ưu tiên: {', '.join(pref_skill_labels) or '(Không có)'}\n"
         f"- Từ khóa JD còn thiếu nên lồng ghép tự nhiên (nếu CV có làm): {', '.join(ats_result.missing_keywords[:12]) or '(Không có)'}\n"
         f"- Kỹ năng bắt buộc còn thiếu: {', '.join(ats_result.missing_required_skills) or '(Không có)'}\n"
         f"- Đoạn trích JD gốc:\n{safe_jd or '(Đã trích xuất qua schema)'}\n\n"

@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.ats_scorer import extract_parenthetical_aliases
 from core.llm_client import sanitize_prompt_text
-from core.schemas import JobRequirements, ParsedResume, SkillAlias
+from core.schemas import JobRequirements, ParsedResume, SkillAlias, SkillGroup
 
 CacheGetter = Callable[[str], Optional[Dict[str, Any]]]
 CacheSetter = Callable[[str, str, Dict[str, Any], str], None]
@@ -36,7 +36,11 @@ _JD_SYSTEM_PROMPT = (
     "KHÔNG gộp hai ngôn ngữ trong ngoặc vào cùng một chuỗi như \"Phát triển mã nguồn sạch (Clean Code)\" "
     "(hãy ghi \"Clean Code\" vào skills và đưa \"Phát triển mã nguồn sạch\" hoặc \"mã nguồn sạch\" vào skill_aliases). "
     "KHÔNG gộp 2 kỹ năng riêng bằng dấu & hoặc / (hãy tách riêng \"Napas\" và \"Citad\"). "
-    "KHÔNG đưa tên công ty hoặc danh sách cấp bậc chung chung (Intern, Fresher, Junior, Senior) vào keywords kỹ thuật trừ khi gắn trực tiếp với yêu cầu vị trí."
+    "KHÔNG đưa tên công ty hoặc danh sách cấp bậc chung chung (Intern, Fresher, Junior, Senior) vào keywords kỹ thuật trừ khi gắn trực tiếp với yêu cầu vị trí.\n"
+    "6. Phân biệt AND vs OR theo đúng câu chữ JD:\n"
+    "   - Yêu cầu tất cả/đi cùng nhau (\"và\", \"and\", bộ stack khác vai trò như HTML/CSS/JS) -> đưa vào required_skills (mặc định AND nếu mơ hồ).\n"
+    "   - Có tín hiệu lựa chọn rõ ràng (\"1 trong các\", \"hoặc\", \"or\", \"ít nhất N trong số\", hoặc dấu / giữa công nghệ thay thế cùng vai trò như Python/Java/C++, PostgreSQL/MySQL) "
+    "-> đưa vào required_skill_groups (hoặc preferred_skill_groups) với min_match đúng theo JD, KHÔNG lặp lại các options đó vào required_skills hay keywords."
 )
 
 
@@ -126,7 +130,10 @@ def _normalize_parenthetical_terms(jd_req: JobRequirements) -> JobRequirements:
     for entry in jd_req.skill_aliases:
         _register(entry.canonical, entry.aliases)
 
-    for term in jd_req.required_skills + jd_req.preferred_skills + jd_req.keywords:
+    all_terms = list(jd_req.required_skills) + list(jd_req.preferred_skills) + list(jd_req.keywords)
+    for grp in jd_req.required_skill_groups + jd_req.preferred_skill_groups:
+        all_terms.extend(grp.options)
+    for term in all_terms:
         paren_aliases = extract_parenthetical_aliases(term)
         if paren_aliases:
             _register(term, paren_aliases)
@@ -137,6 +144,60 @@ def _normalize_parenthetical_terms(jd_req: JobRequirements) -> JobRequirements:
         if canon and als
     ]
     return jd_req
+
+
+def _clean_skill_groups(groups: List[SkillGroup]) -> Tuple[List[SkillGroup], List[str]]:
+    """Chuẩn hóa nhóm kỹ năng OR; nhóm chỉ có 1 option sẽ hạ thành kỹ năng độc lập."""
+    cleaned_groups: List[SkillGroup] = []
+    singles: List[str] = []
+    for grp in groups:
+        opts = _dedupe_clean_list(grp.options)
+        if not opts:
+            continue
+        if len(opts) == 1:
+            singles.append(opts[0])
+            continue
+        min_m = max(1, min(int(grp.min_match or 1), len(opts)))
+        label = re.sub(r"\s+", " ", (grp.label or "").strip()) or " / ".join(opts)
+        cleaned_groups.append(SkillGroup(label=label, options=opts, min_match=min_m))
+    return cleaned_groups, singles
+
+
+def _clean_job_requirements(jd_req: JobRequirements) -> JobRequirements:
+    """Chuẩn hóa danh sách kỹ năng, nhóm OR, từ khóa và alias cho 1 JobRequirements."""
+    req_groups, req_singles = _clean_skill_groups(jd_req.required_skill_groups)
+    pref_groups, pref_singles = _clean_skill_groups(jd_req.preferred_skill_groups)
+    jd_req.required_skill_groups = req_groups
+    jd_req.preferred_skill_groups = pref_groups
+
+    group_opt_keys = {
+        opt.casefold()
+        for grp in (req_groups + pref_groups)
+        for opt in grp.options
+    }
+    jd_req.required_skills = [
+        s for s in _dedupe_clean_list(list(jd_req.required_skills) + req_singles)
+        if s.casefold() not in group_opt_keys
+    ]
+    jd_req.preferred_skills = [
+        s for s in _dedupe_clean_list(list(jd_req.preferred_skills) + pref_singles)
+        if s.casefold() not in group_opt_keys
+    ]
+    jd_req.keywords = [
+        kw for kw in _dedupe_clean_list(jd_req.keywords, limit=25)
+        if kw.casefold() not in group_opt_keys
+    ]
+    jd_req.experience_requirements = _dedupe_clean_list(jd_req.experience_requirements)
+    jd_req.education_requirements = _dedupe_clean_list(jd_req.education_requirements)
+
+    cleaned_aliases: List[SkillAlias] = []
+    for item in jd_req.skill_aliases:
+        canonical = (item.canonical or "").strip()
+        aliases = _dedupe_clean_list(item.aliases)
+        if canonical and aliases:
+            cleaned_aliases.append(SkillAlias(canonical=canonical, aliases=aliases))
+    jd_req.skill_aliases = cleaned_aliases
+    return _normalize_parenthetical_terms(jd_req)
 
 
 def extract_jd_requirements(
@@ -152,11 +213,11 @@ def extract_jd_requirements(
             f"Nội dung Job Description (JD) quá ngắn hoặc bị bỏ trống (cần tối thiểu {MIN_JD_CHARS} ký tự)."
         )
 
-    cache_key = f"jd_v3:{compute_text_hash(raw_jd)}"
+    cache_key = f"jd_v4:{compute_text_hash(raw_jd)}"
     if cache_get is not None:
         cached = cache_get(cache_key)
         if cached:
-            return _normalize_parenthetical_terms(JobRequirements.model_validate(cached))
+            return _clean_job_requirements(JobRequirements.model_validate(cached))
 
     safe_jd = sanitize_prompt_text(raw_jd, max_chars=12000)
     prompt = (
@@ -169,20 +230,7 @@ def extract_jd_requirements(
         response_schema=JobRequirements,
         temperature=0.05,
     )
-    jd_req.required_skills = _dedupe_clean_list(jd_req.required_skills)
-    jd_req.preferred_skills = _dedupe_clean_list(jd_req.preferred_skills)
-    jd_req.keywords = _dedupe_clean_list(jd_req.keywords, limit=25)
-    jd_req.experience_requirements = _dedupe_clean_list(jd_req.experience_requirements)
-    jd_req.education_requirements = _dedupe_clean_list(jd_req.education_requirements)
-
-    cleaned_aliases: List[SkillAlias] = []
-    for item in jd_req.skill_aliases:
-        canonical = (item.canonical or "").strip()
-        aliases = _dedupe_clean_list(item.aliases)
-        if canonical and aliases:
-            cleaned_aliases.append(SkillAlias(canonical=canonical, aliases=aliases))
-    jd_req.skill_aliases = cleaned_aliases
-    jd_req = _normalize_parenthetical_terms(jd_req)
+    jd_req = _clean_job_requirements(jd_req)
 
     if cache_set is not None:
         model_used = str(getattr(llm_client, "last_used_model", "") or "")

@@ -27,7 +27,7 @@ Tổng điểm phù hợp `0-100` (phân loại `Strong Match` / `Moderate Match
 
 | Nhóm Breakdown (`BreakdownScores`) | Tỷ trọng nhóm | Trụ cột ATS bên trong (`ATSSubScores`) | Trọng số gốc | Nội dung kiểm tra chính |
 | :--- | :---: | :--- | :---: | :--- |
-| **Khớp JD (`jd_match_score`)** | **75%** | `keyword_match`, `skills_coverage`, `title_match` | 40% + 20% + 15% | So khớp từ khóa bắt buộc/ưu tiên (hỗ trợ song ngữ & alias), bằng chứng kỹ năng (phạt Keyword Stuffing hệ số `0.75`), khớp chức danh mục tiêu |
+| **Khớp JD (`jd_match_score`)** | **75%** | `keyword_match`, `skills_coverage`, `title_match` | 40% + 20% + 15% | So khớp từ khóa bắt buộc/ưu tiên (hỗ trợ song ngữ, alias và nhóm kỹ năng lựa chọn `SkillGroup` kiểu OR như `Python / C++ / Java`), bằng chứng kỹ năng (phạt Keyword Stuffing hệ số `0.75`), khớp chức danh mục tiêu |
 | **ATS Kỹ thuật (`ats_score`)** | **15%** | `section_completeness`, `date_consistency` | 10% + 5% | Độ đầy đủ 5 phần chuẩn CV, tính nhất quán định dạng ngày tháng |
 | **Nội dung (`content_score`)** | **10%** | `writing_quality` | 10% | Đo lường KPI/số liệu (`lack_metrics_penalty` khi < 50% bullet có số liệu), động từ mở đầu, độ dài câu, đại từ ngôi thứ nhất |
 
@@ -56,7 +56,7 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 - **Đọc tài liệu**: `pymupdf>=1.24.0` (PDF tối đa 10 trang, nhận diện bố cục 2 cột `split_x = page_width * 0.38`), `python-docx>=1.1.0` (heading, danh sách, bảng)
 - **Validation & Schema**: `pydantic>=2.7.0`
 - **AI / LLM**: `google-genai>=1.0.0`, `python-dotenv>=1.0.0` (model mặc định `gemini-3.6-flash` cùng chuỗi fallback 8 model trong `FALLBACK_GEMINI_MODELS`, timeout `45_000 ms`, bắt buộc `GEMINI_API_KEY`)
-- **Lưu trữ & Giao diện**: SQLite (`data/career_assistant.db`), `streamlit>=1.35.0`, `pandas>=2.0.0`, `altair>=5.0.0`
+- **Lưu trữ & Giao diện**: SQLite (`data/career_assistant.db`), `streamlit>=1.50.0`, `pandas>=2.0.0`, `altair>=5.0.0`
 - **Kiểm thử & Chất lượng mã nguồn**: `pytest`, `flake8` (tích hợp GitHub Actions CI tại `.github/workflows/ci.yml`)
 
 ---
@@ -74,8 +74,8 @@ Mô-đun `core/llm_advisor.py` gọi Gemini để trả về đúng `CVCoachingR
 |   |-- schemas.py                  # Pydantic models cho CV, JD, ATS Parse, Breakdown, Highlight, Coaching
 |   |-- intake.py                   # Doc PDF/DOCX sang Markdown + 5 ATS Parse Checks (<= 15 MB, >= 50 ky tu)
 |   |-- llm_client.py               # GeminiClient, sanitize prompt, retry loi tam thoi, fail-fast auth 401/403
-|   |-- parsers.py                  # LLM parser cho CV (resume_v2) va JD (jd_v3) kem chuan hoa alias
-|   |-- ats_scorer.py               # Bo cham diem ATS 6 tru cot, 3 nhom Breakdown, quy tac hanh van & score_improvements
+|   |-- parsers.py                  # LLM parser cho CV (resume_v2) va JD (jd_v4) kem chuan hoa alias va nhom OR SkillGroup
+|   |-- ats_scorer.py               # Bo cham diem ATS 6 tru cot (AND + nhom OR SkillGroup), 3 nhom Breakdown & score_improvements
 |   |-- cv_highlighter.py           # Bo danh dau loi tung dong & render HTML xem truoc CV an toan
 |   |-- cv_editor.py                # Ap dung de xuat sua 1 cham (Apply/Skip/Undo), tai cham diem & xuat DOCX
 |   |-- language.py                 # Nhan dien ngon ngu CV (Viet/Anh) va kiem tra lech ngon ngu khi sua CV
@@ -136,7 +136,7 @@ GEMINI_API_KEY=your_gemini_api_key_here
 .\venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Trên giao diện web: tải lên CV (`.pdf` hoặc `.docx`), **dán JD thực tế cần ứng tuyển** (tối thiểu 20 ký tự; hệ thống không dùng JD mẫu), sau đó nhấn nút phân tích để xem 3 Tab phản hồi và tải báo cáo `.md` / `.json`.
+Trên giao diện web: tải lên CV (`.pdf` hoặc `.docx`), **dán JD thực tế của 1 vị trí cụ thể cần ứng tuyển** (tối thiểu 20 ký tự; hệ thống không dùng JD mẫu), sau đó nhấn nút phân tích để xem 3 Tab phản hồi và tải báo cáo `.md` / `.json`.
 
 ---
 

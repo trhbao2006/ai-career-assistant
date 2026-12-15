@@ -16,6 +16,7 @@ from core.schemas import (
     PersonalInfo,
     ProjectItem,
     SkillAlias,
+    SkillGroup,
 )
 
 
@@ -325,3 +326,73 @@ def test_score_improvements_deterministic_gains_sum_to_gap() -> None:
     assert res.breakdown.ats_score is not None
     assert res.breakdown.content_score == res.writing_quality.score
     assert any(i.issue_type == "date_format" for i in res.writing_quality.issues)
+
+
+def test_skill_groups_or_vs_and_matching_and_improvements() -> None:
+    # 1. Nhom OR (1 trong cac: Python/C++/Java) + AND (Git, Docker) + Alias trong nhom OR (Postgres)
+    jd = JobRequirements(
+        role="Backend Developer",
+        required_skills=["Git", "Docker"],
+        required_skill_groups=[
+            SkillGroup(label="Ngôn ngữ", options=["Python", "C++", "Java"], min_match=1),
+            SkillGroup(label="Cơ sở dữ liệu", options=["PostgreSQL", "MySQL"], min_match=1),
+        ],
+        keywords=["Git", "Docker", "Python", "C++", "Java", "Postgres"],
+        skill_aliases=[SkillAlias(canonical="PostgreSQL", aliases=["Postgres"])],
+    )
+    resume_java = ParsedResume(
+        personal_info=PersonalInfo(name="An", headline="Backend Developer", email="an@example.com"),
+        summary="Chuyên sâu phát triển hệ thống Java và Postgres hiệu năng cao.",
+        experience=[
+            ExperienceItem(
+                title="Backend Developer",
+                company="TechX",
+                date_range="01/2023 - 12/2024",
+                bullets=["Xây dựng 12 REST API bằng Java, tối ưu Postgres, quản lý bằng Git và Docker."],
+            )
+        ],
+        education=[EducationItem(school="ĐH BK", degree="CNTT", date_range="09/2019 - 06/2023")],
+        skills=["Java", "PostgreSQL", "Git", "Docker"],
+    )
+    res_full = evaluate_ats(resume_java, jd)
+    assert res_full.sub_scores.keyword_match == 100.0
+    assert res_full.sub_scores.skills_coverage == 100.0
+    assert res_full.missing_required_skills == []
+    assert res_full.overall_score == 100.0
+    assert not any(i.issue_type == "summary_jd_mismatch" for i in res_full.writing_quality.issues)
+
+    # 2. Nhom OR voi min_match=2 + Keyword Stuffing -> khong cong dup muc tang diem du kien
+    jd_min2 = JobRequirements(
+        role="Systems Engineer",
+        required_skills=["Git"],
+        required_skill_groups=[
+            SkillGroup(label="Ngôn ngữ", options=["Python", "C++", "Java"], min_match=2),
+        ],
+        keywords=["Git"],
+    )
+    resume_stuffed = ParsedResume(
+        personal_info=PersonalInfo(name="Binh", headline="Systems Engineer", email="b@example.com"),
+        summary="Phát triển dịch vụ với Git và Java.",
+        experience=[
+            ExperienceItem(
+                title="Systems Engineer",
+                company="CorpY",
+                date_range="01/2022 - 12/2024",
+                bullets=["Triển khai 8 dịch vụ phân tán và quản lý mã nguồn bằng Git giảm 20% lỗi."],
+            )
+        ],
+        education=[EducationItem(school="ĐH CNTT", degree="KHMT", date_range="09/2018 - 06/2022")],
+        skills=["Git", "Python", "Java"],
+    )
+    res_stuffed = evaluate_ats(resume_stuffed, jd_min2)
+    assert res_stuffed.sub_scores.skills_coverage == 87.5
+    assert set(res_stuffed.unverified_skills) == {"Python", "Java"}
+    gains = [item.estimated_gain for item in res_stuffed.score_improvements]
+    assert abs(sum(gains) - (100.0 - res_stuffed.overall_score)) <= 0.5
+
+    # 3. CV chi co 1/2 ky nang trong nhom min_match=2 -> bao thieu dung nhan nhom
+    resume_one = resume_stuffed.model_copy(deep=True)
+    resume_one.skills = ["Git", "Java"]
+    res_miss = evaluate_ats(resume_one, jd_min2)
+    assert any("Ít nhất 2 trong các: Python / C++ / Java" in m for m in res_miss.missing_required_skills)
+    assert any("Ít nhất 2 trong các: Python / C++ / Java" in m for m in res_miss.missing_keywords)

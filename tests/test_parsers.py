@@ -13,6 +13,7 @@ from core.schemas import (
     ParsedResume,
     PersonalInfo,
     SkillAlias,
+    SkillGroup,
 )
 
 
@@ -186,3 +187,50 @@ def test_gemini_client_falls_back_on_503_and_formats_errors(monkeypatch: pytest.
         client.generate_structured("prompt", "sys", SkillAlias)
     assert len(auth_calls) == 1
     assert "GEMINI_API_KEY" in str(exc_auth.value)
+
+
+def test_extract_jd_requirements_or_group_dedup_and_single_option_demotion() -> None:
+    cfg = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=JobRequirements,
+    )
+    assert cfg.response_schema is JobRequirements
+
+    captured_keys = []
+
+    class _OrGroupMockLLM:
+        last_used_model = "mock-gemini"
+
+        def generate_structured(self, prompt, system_instruction, response_schema, temperature=0.05):
+            assert response_schema is JobRequirements
+            return JobRequirements(
+                role="Backend Developer",
+                required_skills=["Git", "Java"],
+                required_skill_groups=[
+                    SkillGroup(label="Lang", options=["Python", "C++", "Java"], min_match=1),
+                    SkillGroup(label="Single", options=["Docker"], min_match=1),
+                ],
+                preferred_skill_groups=[
+                    SkillGroup(label="Cache", options=["Redis", "Memcached (Cache)"], min_match=1),
+                ],
+                keywords=["Git", "Python", "Java", "Redis"],
+            )
+
+    def _cache_set(key: str, kind: str, payload: dict, model_used: str) -> None:
+        captured_keys.append(key)
+
+    jd_req = extract_jd_requirements(
+        "Tuyển Backend Developer: thành thạo 1 trong các ngôn ngữ Python / C++ / Java, bắt buộc Git, Docker.",
+        _OrGroupMockLLM(),
+        cache_set=_cache_set,
+    )
+    assert captured_keys and captured_keys[0].startswith("jd_v4:")
+    # Nhom chi co 1 option ("Docker") duoc ha ve required_skills; Java da trong OR-group khong lap lai
+    assert jd_req.required_skills == ["Git", "Docker"]
+    assert jd_req.keywords == ["Git"]
+    assert len(jd_req.required_skill_groups) == 1
+    assert jd_req.required_skill_groups[0].options == ["Python", "C++", "Java"]
+    assert len(jd_req.preferred_skill_groups) == 1
+    alias_by_canon = {entry.canonical: entry.aliases for entry in jd_req.skill_aliases}
+    assert "Memcached (Cache)" in alias_by_canon
+    assert "Memcached" in alias_by_canon["Memcached (Cache)"]

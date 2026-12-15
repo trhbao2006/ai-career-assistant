@@ -1001,13 +1001,13 @@ def main() -> None:
         uploaded_file = st.file_uploader("1. Tải CV (PDF/DOCX)", type=["pdf", "docx"])
 
         jd_text = st.text_area(
-            "2. Dán JD (bắt buộc)",
+            "2. Dán JD 1 vị trí mục tiêu (bắt buộc)",
             key="jd_text_input",
             height=200,
-            placeholder="Dán mô tả công việc tại đây...",
+            placeholder="Dán mô tả công việc (JD) của 1 vị trí cụ thể tại đây...",
         )
         if len((jd_text or "").strip()) < MIN_JD_CHARS:
-            st.caption(f"Cần tối thiểu {MIN_JD_CHARS} ký tự.")
+            st.caption(f"Nhập JD cho 1 vị trí cụ thể (tối thiểu {MIN_JD_CHARS} ký tự).")
 
         analyze_clicked = st.button(
             "Đánh giá CV",

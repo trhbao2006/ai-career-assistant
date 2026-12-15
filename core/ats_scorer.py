@@ -11,6 +11,7 @@ from core.schemas import (
     JobRequirements,
     ParsedResume,
     ScoreImprovementItem,
+    SkillGroup,
     WritingIssue,
     WritingQualityReport,
 )
@@ -152,7 +153,10 @@ def build_alias_map(jd: JobRequirements) -> Dict[str, List[str]]:
     for entry in jd.skill_aliases:
         _register_group([entry.canonical, *entry.aliases])
 
-    for term in list(jd.required_skills) + list(jd.preferred_skills) + list(jd.keywords):
+    all_terms = list(jd.required_skills) + list(jd.preferred_skills) + list(jd.keywords)
+    for grp in jd.required_skill_groups + jd.preferred_skill_groups:
+        all_terms.extend(grp.options)
+    for term in all_terms:
         paren_aliases = extract_parenthetical_aliases(term)
         if paren_aliases:
             _register_group([term, *paren_aliases])
@@ -222,16 +226,48 @@ def _flatten_resume_text(resume: ParsedResume) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def _valid_skill_groups(groups: Iterable[SkillGroup]) -> List[Tuple[str, List[str], int]]:
+    """Chuẩn hóa danh sách SkillGroup hợp lệ thành (nhãn hiển thị, options, min_match)."""
+    out: List[Tuple[str, List[str], int]] = []
+    for grp in groups:
+        opts = _dedupe_preserve(grp.options)
+        if not opts:
+            continue
+        needed = max(1, min(int(grp.min_match or 1), len(opts)))
+        prefix = f"1 trong các: {' / '.join(opts)}" if needed == 1 else f"Ít nhất {needed} trong các: {' / '.join(opts)}"
+        out.append((prefix, opts, needed))
+    return out
+
+
+def _group_option_keys(
+    groups: List[Tuple[str, List[str], int]],
+    alias_map: Optional[Dict[str, List[str]]] = None,
+) -> set:
+    """Tập khóa chuẩn hóa của mọi kỹ năng (và alias) thuộc các nhóm OR."""
+    keys = {opt.casefold() for _, opts, _ in groups for opt in opts}
+    if alias_map:
+        for opt_key in list(keys):
+            keys.update(alias_map.get(opt_key, []))
+    return keys
+
+
 def score_keyword_match(
     resume: ParsedResume,
     jd: JobRequirements,
     alias_map: Dict[str, List[str]],
 ) -> Tuple[Optional[float], List[str], List[str]]:
-    """Thành phần 1 (40%): Tỷ lệ từ khóa JD xuất hiện đúng ranh giới từ trong CV."""
-    keywords = _dedupe_preserve(jd.keywords)
-    if not keywords:
-        keywords = _dedupe_preserve(list(jd.required_skills) + list(jd.preferred_skills))
-    if not keywords:
+    """Thành phần 1 (40%): Tỷ lệ từ khóa JD xuất hiện đúng ranh giới từ trong CV (hỗ trợ nhóm OR)."""
+    req_groups = _valid_skill_groups(jd.required_skill_groups)
+    pref_groups = _valid_skill_groups(jd.preferred_skill_groups)
+    group_opt_keys = _group_option_keys(req_groups + pref_groups, alias_map)
+
+    raw_keywords = _dedupe_preserve(jd.keywords)
+    if not raw_keywords:
+        raw_keywords = _dedupe_preserve(list(jd.required_skills) + list(jd.preferred_skills))
+    keywords = [kw for kw in raw_keywords if kw.casefold() not in group_opt_keys]
+
+    total_units = len(keywords) + len(req_groups)
+    if total_units == 0:
         return None, [], []
 
     full_text = _flatten_resume_text(resume)
@@ -243,7 +279,14 @@ def score_keyword_match(
         else:
             missing.append(kw)
 
-    score = round((len(matched) / len(keywords)) * 100.0, 1)
+    for label, opts, needed in req_groups:
+        hits = [opt for opt in opts if term_in_text(opt, full_text, alias_map)]
+        if len(hits) >= needed:
+            matched.append(" / ".join(hits[:needed]))
+        else:
+            missing.append(label)
+
+    score = round((len(matched) / total_units) * 100.0, 1)
     return score, matched, missing
 
 
@@ -252,13 +295,18 @@ def score_skills_coverage(
     jd: JobRequirements,
     alias_map: Dict[str, List[str]],
 ) -> Tuple[Optional[float], List[str], List[str], List[str], List[str], List[str]]:
-    """Thành phần 2 (20%): Độ phủ kỹ năng JD kèm kiểm tra Keyword Stuffing và kỹ năng ẩn."""
-    req_skills = _dedupe_preserve(jd.required_skills)
+    """Thành phần 2 (20%): Độ phủ kỹ năng JD (AND + nhóm OR) kèm kiểm tra Keyword Stuffing và kỹ năng ẩn."""
+    req_groups = _valid_skill_groups(jd.required_skill_groups)
+    pref_groups = _valid_skill_groups(jd.preferred_skill_groups)
+    group_opt_keys = _group_option_keys(req_groups + pref_groups, alias_map)
+
+    req_skills = [s for s in _dedupe_preserve(jd.required_skills) if s.casefold() not in group_opt_keys]
+    req_keys = {r.casefold() for r in req_skills}
     pref_skills = [
         s for s in _dedupe_preserve(jd.preferred_skills)
-        if s.casefold() not in {r.casefold() for r in req_skills}
+        if s.casefold() not in req_keys and s.casefold() not in group_opt_keys
     ]
-    if not req_skills and not pref_skills:
+    if not req_skills and not pref_skills and not req_groups and not pref_groups:
         return None, [], [], [], [], []
 
     skills_text = " | ".join(resume.skills)
@@ -292,7 +340,6 @@ def score_skills_coverage(
                 if not in_skills_list:
                     unlisted_evidence.append(skill)
             elif in_anywhere:
-                # Chỉ liệt kê ở Skills/Summary mà chưa chứng minh trong Kinh nghiệm/Dự án -> giảm nhẹ trọng số
                 earned_weight += weight * (0.75 if has_evidence_section else 1.0)
                 if is_required:
                     matched_req.append(skill)
@@ -303,6 +350,41 @@ def score_skills_coverage(
                     missing_req.append(skill)
                 else:
                     missing_pref.append(skill)
+
+    # Chấm nhóm kỹ năng thay thế (OR): mỗi nhóm là 1 đơn vị trọng số
+    for skill_groups, weight, is_required in (
+        (req_groups, 1.0, True),
+        (pref_groups, 0.5, False),
+    ):
+        for label, opts, needed in skill_groups:
+            total_weight += weight
+            ev_hits = [o for o in opts if term_in_text(o, evidence_text, alias_map)]
+            sk_hits = [o for o in opts if term_in_text(o, skills_text, alias_map)]
+            any_hits = [
+                o for o in opts
+                if o in ev_hits or o in sk_hits or term_in_text(o, full_text, alias_map)
+            ]
+
+            if len(ev_hits) >= needed:
+                earned_weight += weight
+                if is_required:
+                    matched_req.append(" / ".join(ev_hits[:needed]))
+                for o in ev_hits[:needed]:
+                    if o not in sk_hits:
+                        unlisted_evidence.append(o)
+            elif len(any_hits) >= needed:
+                earned_weight += weight * (0.75 if has_evidence_section else 1.0)
+                if is_required:
+                    matched_req.append(" / ".join(any_hits[:needed]))
+                if has_evidence_section:
+                    for o in any_hits[:needed]:
+                        if o in sk_hits and o not in ev_hits:
+                            unverified.append(o)
+            else:
+                if is_required:
+                    missing_req.append(label)
+                else:
+                    missing_pref.append(label)
 
     score = round((earned_weight / max(total_weight, 1e-6)) * 100.0, 1)
     return (
@@ -502,11 +584,12 @@ def evaluate_writing_quality(
                 excerpt=summary_excerpt,
                 suggestion="Thay thế mục tiêu chung chung bằng định hướng vị trí cụ thể, thế mạnh kỹ thuật và giá trị mang lại cho JD.",
             ))
-        if jd is not None and (jd.role or jd.required_skills):
+        if jd is not None and (jd.role or jd.required_skills or jd.required_skill_groups):
             active_aliases = alias_map if alias_map is not None else build_alias_map(jd)
             role = _norm_space(jd.role)
             base_role = _norm_space(re.sub(r"\s*\([^()]*\)", "", role))
-            jd_targets = _dedupe_preserve([role, base_role, *jd.required_skills])
+            group_opts = [opt for grp in jd.required_skill_groups for opt in grp.options]
+            jd_targets = _dedupe_preserve([role, base_role, *jd.required_skills, *group_opts])
             if jd_targets and not any(term_in_text(target, summary_text, active_aliases) for target in jd_targets):
                 summary_penalty += 5.0
                 style_and_summary_issues.append(WritingIssue(
@@ -637,10 +720,21 @@ def _build_score_improvements(
 
     if sub.skills_coverage is not None and sub.skills_coverage < 100.0:
         w = eff_weights.get("skills_coverage", 0.0)
-        req_skills = _dedupe_preserve(jd.required_skills)
-        req_keys = {r.casefold() for r in req_skills}
-        pref_skills = [s for s in _dedupe_preserve(jd.preferred_skills) if s.casefold() not in req_keys]
-        skill_total_weight = max(1e-6, len(req_skills) * 1.0 + len(pref_skills) * 0.5)
+        alias_map = build_alias_map(jd)
+        req_groups = _valid_skill_groups(jd.required_skill_groups)
+        pref_groups = _valid_skill_groups(jd.preferred_skill_groups)
+        group_opt_keys = _group_option_keys(req_groups + pref_groups, alias_map)
+        req_skills = [s for s in _dedupe_preserve(jd.required_skills) if s.casefold() not in group_opt_keys]
+        standalone_req_keys = {r.casefold() for r in req_skills}
+        pref_skills = [
+            s for s in _dedupe_preserve(jd.preferred_skills)
+            if s.casefold() not in standalone_req_keys and s.casefold() not in group_opt_keys
+        ]
+        standalone_pref_keys = {p.casefold() for p in pref_skills}
+        skill_total_weight = max(
+            1e-6,
+            (len(req_skills) + len(req_groups)) * 1.0 + (len(pref_skills) + len(pref_groups)) * 0.5,
+        )
         skills_total_gain = round((100.0 - sub.skills_coverage) * w, 1)
         accounted_gain = 0.0
 
@@ -659,7 +753,19 @@ def _build_score_improvements(
             ))
 
         if unverified:
-            lost_unverified = sum(0.25 * (1.0 if s.casefold() in req_keys else 0.5) for s in unverified)
+            unverified_keys = {s.casefold() for s in unverified}
+            lost_unverified = 0.0
+            for s_key in unverified_keys:
+                if s_key in standalone_req_keys:
+                    lost_unverified += 0.25 * 1.0
+                elif s_key in standalone_pref_keys:
+                    lost_unverified += 0.25 * 0.5
+            for _, opts, _ in req_groups:
+                if any(opt.casefold() in unverified_keys for opt in opts):
+                    lost_unverified += 0.25 * 1.0
+            for _, opts, _ in pref_groups:
+                if any(opt.casefold() in unverified_keys for opt in opts):
+                    lost_unverified += 0.25 * 0.5
             delta_sub = (lost_unverified / skill_total_weight) * 100.0
             unverified_gain = round(delta_sub * w, 1)
             accounted_gain += unverified_gain
